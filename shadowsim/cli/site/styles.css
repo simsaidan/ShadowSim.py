@@ -336,12 +336,12 @@ body {
   font-size: 12.5px;
 }
 
-.chip-field select,
+.chip-field .choice-trigger,
 .chip-field input,
 .chip-field textarea,
 .backend-fields input,
 .sim-fields input,
-.sim-fields select {
+.sim-fields .choice-trigger {
   width: 100%;
   font: inherit;
   font-size: 14.5px;
@@ -353,9 +353,9 @@ body {
   background: var(--white);
 }
 
-.chip-field :is(input, textarea, select)[aria-invalid="true"],
-.backend-fields :is(input, textarea, select)[aria-invalid="true"],
-.sim-fields :is(input, textarea, select)[aria-invalid="true"] {
+.chip-field :is(input, textarea, .choice-trigger)[aria-invalid="true"],
+.backend-fields :is(input, textarea)[aria-invalid="true"],
+.sim-fields :is(input, .choice-trigger)[aria-invalid="true"] {
   border-color: var(--alert-ink);
 }
 
@@ -365,6 +365,151 @@ body {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13px;
   line-height: 1.4;
+}
+
+.choice {
+  position: relative;
+}
+
+.choice select.choice-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  pointer-events: none;
+}
+
+.choice-trigger {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.choice-trigger:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.choice-trigger .choice-value,
+.choice-trigger .choice-mark {
+  margin-top: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.choice-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.choice-mark {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.choice.is-open .choice-mark {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.choice-trigger:disabled .choice-mark {
+  border-color: var(--line);
+}
+
+.choice-menu {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: 280px;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  overflow: auto;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(28, 36, 52, 0.12);
+}
+
+.choice-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.choice-menu[hidden] {
+  display: none !important;
+}
+
+.choice-menu [role="option"] {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.choice-menu [role="option"]:hover {
+  background: var(--page);
+}
+
+.choice-menu [role="option"][aria-selected="true"],
+.choice-menu [role="option"][aria-selected="true"]:hover {
+  background: var(--tone-soft);
+  color: var(--tone-ink);
+}
+
+.choice-menu [role="option"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--blue-ink);
+}
+
+.choice-caption {
+  cursor: pointer;
+}
+
+.chip-field:has(.choice.is-open),
+.choice-host:has(.choice.is-open) {
+  position: relative;
+  z-index: 5;
+}
+
+.chip:has(.choice.is-open),
+.method-row:has(.choice.is-open) {
+  position: relative;
+  z-index: 30;
+}
+
+.sim-fields .choice-host {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
 }
 
 .chip strong,
@@ -468,9 +613,9 @@ body {
 .remove:focus-visible,
 .done:focus-visible,
 .chip-head > button:focus-visible,
-.chip-field :is(select, input, textarea):focus-visible,
+.chip-field :is(.choice-trigger, input, textarea):focus-visible,
 .backend-fields input:focus-visible,
-.sim-fields :is(input, select):focus-visible,
+.sim-fields :is(input, .choice-trigger):focus-visible,
 .qubit-picker input:focus-visible {
   outline: 2px solid var(--blue-ink);
   outline-offset: 2px;
