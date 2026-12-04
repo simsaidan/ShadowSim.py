@@ -243,13 +243,18 @@ function setChipAlert(alert, shown) {
 
 function setFieldValidity(field, errorId, message) {
   if (!field) return;
-  if (message) {
-    field.setAttribute("aria-invalid", "true");
-    field.setAttribute("aria-describedby", errorId);
-    return;
+  const targets = [field];
+  const trigger = field.closest(".choice")?.querySelector(".choice-trigger");
+  if (trigger) targets.push(trigger);
+  for (const target of targets) {
+    if (message) {
+      target.setAttribute("aria-invalid", "true");
+      target.setAttribute("aria-describedby", errorId);
+    } else {
+      target.removeAttribute("aria-invalid");
+      target.removeAttribute("aria-describedby");
+    }
   }
-  field.removeAttribute("aria-invalid");
-  field.removeAttribute("aria-describedby");
 }
 
 function syncFieldError(host, id, message) {
@@ -404,7 +409,11 @@ function fieldLocked(param) {
 function paintFactoryLocks() {
   for (const param of factoryParams()) {
     const control = document.querySelector(`[data-param="${param.name}"]`);
-    if (control) control.disabled = fieldLocked(param);
+    if (!control) continue;
+    const locked = fieldLocked(param);
+    control.disabled = locked;
+    const trigger = control.closest(".choice")?.querySelector(".choice-trigger");
+    if (trigger) trigger.disabled = locked;
   }
 }
 
@@ -412,35 +421,330 @@ function rememberFactoryText(name, value) {
   state.factoryText[name] = value;
 }
 
+// The system menu cannot take the page font or colors. The select keeps the
+// value and the change event; the button and list are what the page shows.
+let choiceSerial = 0;
+let choiceDismissReady = false;
+
+function choiceParts(root) {
+  return {
+    select: root.querySelector("select"),
+    trigger: root.querySelector(".choice-trigger"),
+    menu: root.querySelector(".choice-menu"),
+  };
+}
+
+function choiceName(label, value) {
+  return value ? `${label}: ${value}` : label;
+}
+
+function choiceFromTarget(target) {
+  if (!(target instanceof Element)) return null;
+  const direct = target.closest(".choice");
+  if (direct) return direct;
+  const caption = target.closest(".choice-caption");
+  const trigger = caption?.htmlFor ? document.getElementById(caption.htmlFor) : null;
+  return trigger?.closest(".choice") ?? null;
+}
+
+function installChoiceDismiss() {
+  if (choiceDismissReady) return;
+  choiceDismissReady = true;
+  document.addEventListener("pointerdown", (event) => {
+    const inside = choiceFromTarget(event.target);
+    for (const open of document.querySelectorAll(".choice.is-open")) {
+      if (open !== inside) closeChoice(open, false);
+    }
+  });
+}
+
+function closeChoice(root, focusTrigger) {
+  const { trigger, menu } = choiceParts(root);
+  root.classList.remove("is-open");
+  trigger.setAttribute("aria-expanded", "false");
+  menu.hidden = true;
+  if (focusTrigger) trigger.focus();
+}
+
+function placeChoice(root) {
+  const menu = root.querySelector(".choice-menu");
+  menu.classList.remove("is-up");
+  menu.style.left = "";
+  const bounds = root.getBoundingClientRect();
+  const menuBox = menu.getBoundingClientRect();
+  const below = window.innerHeight - bounds.bottom;
+  const above = bounds.top;
+  if (menuBox.height > below && above > below) menu.classList.add("is-up");
+  const shown = menu.getBoundingClientRect();
+  const overflow = shown.right - (window.innerWidth - 8);
+  if (overflow > 0) menu.style.left = `${-overflow}px`;
+}
+
+function openChoice(root) {
+  const { select, trigger, menu } = choiceParts(root);
+  if (trigger.disabled || select.disabled) return;
+  for (const other of document.querySelectorAll(".choice.is-open")) {
+    if (other !== root) closeChoice(other, false);
+  }
+  root.classList.add("is-open");
+  trigger.setAttribute("aria-expanded", "true");
+  menu.hidden = false;
+  placeChoice(root);
+  const selected =
+    menu.querySelector('[aria-selected="true"]') ?? menu.querySelector('[role="option"]');
+  selected?.focus();
+}
+
+function focusChoice(select) {
+  const param = select.getAttribute("data-param");
+  const key = select.getAttribute("data-choice");
+  const label = select.getAttribute("aria-label") ?? "";
+  const selector = param
+    ? `[data-param="${CSS.escape(param)}"]`
+    : key
+      ? `[data-choice="${CSS.escape(key)}"]`
+      : `select[aria-label="${CSS.escape(label)}"]`;
+  document.querySelector(selector)?.closest(".choice")?.querySelector(".choice-trigger")?.focus();
+}
+
+function chooseChoice(root, option) {
+  const { select, trigger } = choiceParts(root);
+  const next = option.getAttribute("data-value") ?? "";
+  const changed = select.value !== next;
+  if (changed) {
+    select.value = next;
+    for (const item of select.options) {
+      if (item.value === next) item.setAttribute("selected", "");
+      else item.removeAttribute("selected");
+    }
+    for (const item of root.querySelectorAll('[role="option"]')) {
+      item.setAttribute("aria-selected", item === option ? "true" : "false");
+    }
+    const text = option.textContent ?? "";
+    const shown = trigger.querySelector(".choice-value");
+    if (shown) {
+      shown.textContent = text;
+      if (text) shown.title = text;
+      else shown.removeAttribute("title");
+    }
+    trigger.setAttribute("aria-label", choiceName(select.getAttribute("aria-label") ?? "", text));
+    select.dispatchEvent(new Event("change"));
+  }
+  if (root.isConnected) closeChoice(root, true);
+  else if (changed) focusChoice(select);
+}
+
+function moveChoice(menu, direction) {
+  const options = [...menu.querySelectorAll('[role="option"]')];
+  if (!options.length) return;
+  const index = options.indexOf(document.activeElement);
+  let next = 0;
+  if (direction === "last") next = options.length - 1;
+  else if (direction === "next") next = (index + 1 + options.length) % options.length;
+  else if (direction === "prev") next = (index - 1 + options.length) % options.length;
+  options[next].focus();
+}
+
+function bindChoice(root) {
+  installChoiceDismiss();
+  const { select, trigger, menu } = choiceParts(root);
+  let typed = "";
+  let typedAt = 0;
+
+  function typeChoice(key) {
+    const now = Date.now();
+    typed = now - typedAt > 800 ? key : typed + key;
+    typedAt = now;
+    const needle = typed.toLowerCase();
+    const options = [...menu.querySelectorAll('[role="option"]')];
+    const start = options.indexOf(document.activeElement);
+    const ordered =
+      typed.length > 1 ? options : [...options.slice(start + 1), ...options.slice(0, start + 1)];
+    const match = ordered.find((item) => (item.textContent ?? "").toLowerCase().startsWith(needle));
+    match?.focus();
+  }
+
+  trigger.addEventListener("click", () => {
+    if (trigger.disabled || select.disabled) return;
+    if (root.classList.contains("is-open")) closeChoice(root, false);
+    else openChoice(root);
+  });
+  trigger.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      openChoice(root);
+    }
+  });
+  for (const option of menu.querySelectorAll('[role="option"]')) {
+    option.addEventListener("click", () => {
+      chooseChoice(root, option);
+    });
+  }
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeChoice(root, true);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveChoice(menu, "next");
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveChoice(menu, "prev");
+      return;
+    }
+    if (event.key === "Home") {
+      event.preventDefault();
+      moveChoice(menu, "first");
+      return;
+    }
+    if (event.key === "End") {
+      event.preventDefault();
+      moveChoice(menu, "last");
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      const option =
+        event.target instanceof Element ? event.target.closest('[role="option"]') : null;
+      if (option) chooseChoice(root, option);
+      return;
+    }
+    if (event.key === "Tab") {
+      closeChoice(root, false);
+      return;
+    }
+    if (event.key.length === 1 && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      typeChoice(event.key);
+    }
+  });
+  select.addEventListener("focus", () => {
+    trigger.focus();
+  });
+}
+
+function choiceCaption(text, control) {
+  const trigger = control.querySelector(".choice-trigger");
+  return el("label", { className: "choice-caption", for: trigger.id }, text);
+}
+
+function choiceControl({
+  label,
+  value,
+  options,
+  disabled = false,
+  invalid = false,
+  describedBy = null,
+  dataParam = null,
+  dataChoice = null,
+  onchange,
+}) {
+  const serial = ++choiceSerial;
+  const triggerId = `choice-trigger-${serial}`;
+  const listId = `choice-list-${serial}`;
+  const items = options.map((item) => ({
+    value: item.value,
+    label: item.label,
+    selected: item.value === value,
+  }));
+  const current = items.find((item) => item.selected) ?? null;
+  const described = invalid ? describedBy : null;
+  const trigger = el(
+    "button",
+    {
+      type: "button",
+      id: triggerId,
+      className: "choice-trigger",
+      "aria-haspopup": "listbox",
+      "aria-expanded": "false",
+      "aria-controls": listId,
+      "aria-label": choiceName(label, current?.label ?? ""),
+      disabled: disabled || null,
+      "aria-invalid": invalid ? "true" : null,
+      "aria-describedby": described,
+    },
+    el("span", { className: "choice-value", title: current?.label || null }, current?.label ?? ""),
+    el("span", { className: "choice-mark", "aria-hidden": "true" }),
+  );
+  const select = el(
+    "select",
+    {
+      className: "choice-native",
+      "aria-label": label,
+      "aria-hidden": "true",
+      tabindex: "-1",
+      "data-param": dataParam,
+      "data-choice": dataChoice,
+      "aria-invalid": invalid ? "true" : null,
+      "aria-describedby": described,
+      disabled: disabled || null,
+      onchange,
+    },
+    ...items.map((item) =>
+      el("option", { value: item.value, selected: item.selected || null }, item.label),
+    ),
+  );
+  const menu = el(
+    "ul",
+    {
+      id: listId,
+      className: "choice-menu",
+      role: "listbox",
+      "aria-label": label,
+      hidden: true,
+    },
+    ...items.map((item) =>
+      el(
+        "li",
+        {
+          role: "option",
+          tabindex: "-1",
+          "data-value": item.value,
+          "aria-selected": item.selected ? "true" : "false",
+        },
+        item.label,
+      ),
+    ),
+  );
+  const root = el("div", { className: "choice" }, trigger, select, menu);
+  bindChoice(root);
+  return root;
+}
+
 function factoryField(param, errorMessage = null) {
   const value = paramText(param);
   const locked = fieldLocked(param);
   const errorId = `factory-error-${param.name}`;
   if (param.kind === "choice") {
+    const control = choiceControl({
+      label: param.label,
+      value,
+      options: (Array.isArray(param.choices) ? param.choices : []).map((choice) => ({
+        value: choice,
+        label: choice,
+      })),
+      disabled: locked,
+      invalid: Boolean(errorMessage),
+      describedBy: errorId,
+      dataParam: param.name,
+      onchange: (event) => {
+        update(() => {
+          rememberFactoryText(param.name, event.target.value);
+          deriveModelQubits();
+          if (state.selection.state) deriveStateQubits();
+        });
+      },
+    });
     return el(
-      "label",
+      "div",
       { className: "chip-field" },
-      param.label,
-      el(
-        "select",
-        {
-          "aria-label": param.label,
-          "data-param": param.name,
-          "aria-invalid": errorMessage ? "true" : null,
-          "aria-describedby": errorMessage ? errorId : null,
-          disabled: locked || null,
-          onchange: (event) => {
-            update(() => {
-              rememberFactoryText(param.name, event.target.value);
-              deriveModelQubits();
-              if (state.selection.state) deriveStateQubits();
-            });
-          },
-        },
-        ...(Array.isArray(param.choices) ? param.choices : []).map((choice) =>
-          el("option", { value: choice, selected: choice === value }, choice),
-        ),
-      ),
+      choiceCaption(param.label, control),
+      control,
       fieldError(errorId, errorMessage),
     );
   }
@@ -513,7 +817,7 @@ function paintModelAlert() {
   const control = name
     ? chip.querySelector(`[data-param="${name}"]`)
     : chip.querySelector('select[aria-label="Model"]');
-  const host = control?.closest("label");
+  const host = control?.closest(".chip-field, .choice-host, label");
   syncFieldError(host, errorId, text);
   setFieldValidity(control, errorId, text);
 }
@@ -524,27 +828,23 @@ function preexistingChip() {
   const detail = state.checkError ? null : checks.paramAlertDetail(currentPage());
   const modelError = state.checkError ? alertText : null;
   const modelErrorId = "factory-error-model";
-  const select = el(
-    "select",
-    {
-      "aria-label": "Model",
-      "aria-invalid": modelError ? "true" : null,
-      "aria-describedby": modelError ? modelErrorId : null,
-      onchange: (event) => {
-        update(
-          () => {
-            state.preexistingId = event.target.value;
-            deriveModelQubits();
-            releaseStatusHold();
-          },
-          { lanes: ["model"], palettes: ["model"], clearResults: true },
-        );
-      },
+  const select = choiceControl({
+    label: "Model",
+    value: factory?.id ?? "",
+    options: state.modelFactories.map((item) => ({ value: item.id, label: item.title })),
+    invalid: Boolean(modelError),
+    describedBy: modelErrorId,
+    onchange: (event) => {
+      update(
+        () => {
+          state.preexistingId = event.target.value;
+          deriveModelQubits();
+          releaseStatusHold();
+        },
+        { lanes: ["model"], palettes: ["model"], clearResults: true },
+      );
     },
-    ...state.modelFactories.map((item) =>
-      el("option", { value: item.id, selected: item.id === factory?.id }, item.title),
-    ),
-  );
+  });
   return el(
     "div",
     {
@@ -621,9 +921,9 @@ function preexistingChip() {
     ),
     state.preexistingOpen
       ? el(
-          "label",
+          "div",
           { className: "chip-field" },
-          "Model",
+          choiceCaption("Model", select),
           select,
           fieldError(modelErrorId, modelError),
         )
@@ -877,26 +1177,24 @@ function simulatorControl(entry, field) {
   const message = simulatorFieldMessage(entry, field);
   if (field.kind === "choice") {
     const choices = Array.isArray(field.choices) ? field.choices : [];
+    const control = choiceControl({
+      label: field.label,
+      value,
+      options: choices.map((choice) => ({ value: choice, label: choice })),
+      invalid: Boolean(message),
+      describedBy: errorId,
+      dataChoice: `${entry.key}-${field.name}`,
+      onchange: (event) => {
+        update(() => {
+          params[field.name] = event.target.value;
+        });
+      },
+    });
     return el(
-      "label",
-      {},
-      field.label,
-      el(
-        "select",
-        {
-          "aria-label": field.label,
-          "aria-invalid": message ? "true" : null,
-          "aria-describedby": message ? errorId : null,
-          onchange: (event) => {
-            update(() => {
-              params[field.name] = event.target.value;
-            });
-          },
-        },
-        ...choices.map((choice) =>
-          el("option", { value: choice, selected: choice === value }, choice),
-        ),
-      ),
+      "div",
+      { className: "choice-host" },
+      choiceCaption(field.label, control),
+      control,
       fieldError(errorId, message),
     );
   }
@@ -2053,7 +2351,9 @@ function findChip({ chip, key, block } = {}) {
 }
 
 function firstField(chip) {
-  return chip?.querySelector("input, select, textarea") ?? null;
+  const field = chip?.querySelector("input, select, textarea");
+  if (!field) return null;
+  return field.closest(".choice")?.querySelector(".choice-trigger") ?? field;
 }
 
 function headerButton(chip) {
@@ -2279,7 +2579,7 @@ function paintSimFields() {
       const control = chip.querySelector(
         `input[aria-label="${spec.label}"], select[aria-label="${spec.label}"]`,
       );
-      const host = control?.closest("label");
+      const host = control?.closest(".chip-field, .choice-host, label");
       const errorId = `sim-error-${entry.key}-${spec.name}`;
       const message = simulatorFieldMessage(entry, spec);
       if (message) invalid = true;
