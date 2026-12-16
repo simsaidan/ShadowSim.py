@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.2.0"
   }
 }
