@@ -8,6 +8,7 @@ pytestmark = pytest.mark.cirq
 pytest.importorskip("cirq")
 
 from shadowsim import backends
+from shadowsim.backends.circuit import BackendCapabilities, backend_samples
 from shadowsim.backends.cirq import CirqCircuitBackend
 from shadowsim.backends.program import Hadamard, Measure, Prepare, Program, Reset, Unitary
 
@@ -28,6 +29,8 @@ def test_cirq_backend_is_exported() -> None:
     assert "CirqCircuitBackend" in dir(backends)
     assert backend.name == "cirq"
     assert not hasattr(backend, "shots")
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend_samples(backend) is False
 
 
 def test_expectations_are_exact_and_ignore_shots_and_seed() -> None:

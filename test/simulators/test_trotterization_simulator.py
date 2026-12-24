@@ -8,6 +8,8 @@ pytest.importorskip("scipy")
 import scipy.linalg
 
 import shadowsim.simulators.trotterization_simulator as trotter_module
+from shadowsim.backends.circuit import BackendCapabilities
+from shadowsim.backends.numpy import NumpyCircuitBackend
 from shadowsim.backends.program import Hadamard, Measure, Unitary
 from shadowsim.benchmarking import Benchmark
 from shadowsim.core import Hamiltonian, LocalHamiltonian, Operator, State
@@ -807,3 +809,97 @@ def test_trotterization_qutip_closed_agreement():
     assert observables[0]["linf"] < TOL_POP, (
         f"|1> population: max abs error {observables[0]['linf']:.4f} exceeds tolerance {TOL_POP}"
     )
+
+
+def _numpy_trotter(**kwargs):
+    defaults = {
+        "hamiltonians": [LocalHamiltonian(X, [0])],
+        "lindblads": [],
+        "initial_state": State(np.array([1.0, 0.0], dtype=np.complex128), 1),
+        "num_qubits": 1,
+        "total_time": 0.5,
+        "time_steps": 3,
+        "num_steps": 2,
+        "seed": 0,
+        "circuit_backend": NumpyCircuitBackend(),
+    }
+    defaults.update(kwargs)
+    return TrotterizationSimulator(**defaults)
+
+
+@pytest.mark.circuits
+def test_numpy_trotter_samples_when_shots_are_requested():
+    simulator = _numpy_trotter(shots=32)
+    result = simulator.simulate()
+
+    assert simulator.shots == 32
+    assert result.counts is not None
+    assert len(result.counts) == 3
+    assert sum(result.counts[0].values()) == 32
+    assert result.metadata["shots"] == 32
+    assert "shots=32" in str(simulator)
+
+
+@pytest.mark.circuits
+def test_trotter_rejects_shots_on_an_expectation_only_backend():
+    class Expectations:
+        name = "expectations"
+        capabilities = BackendCapabilities(sampling=False, expectations=True)
+
+        def z_expectations(self, circuit, qubits, *, shots, seed):
+            return [0.0 for _ in qubits]
+
+    with pytest.raises(ValueError, match="does not support shot counts"):
+        _numpy_trotter(circuit_backend=Expectations(), shots=8)
+
+
+@pytest.mark.circuits
+def test_trotter_rejects_a_nonpositive_requested_shot_count():
+    with pytest.raises(ValueError, match="shots must be a positive integer"):
+        _numpy_trotter(shots=0)
+
+
+@pytest.mark.qiskit
+def test_trotter_rejects_shots_that_disagree_with_the_backend_budget():
+    backend = _aer().AerCircuitBackend(shots=16)
+    with pytest.raises(ValueError, match="shots must match the backend shot budget"):
+        TrotterizationSimulator(
+            [LocalHamiltonian(Z, [0])],
+            [],
+            State(np.array([1.0, 0.0], dtype=np.complex128), 1),
+            num_qubits=1,
+            total_time=0.1,
+            time_steps=1,
+            num_steps=1,
+            circuit_backend=backend,
+            shots=32,
+        )
+
+
+@pytest.mark.qiskit
+def test_trotter_accepts_shots_that_match_the_backend_budget():
+    backend = _aer().AerCircuitBackend(shots=16)
+    simulator = TrotterizationSimulator(
+        [LocalHamiltonian(Z, [0])],
+        [],
+        State(np.array([1.0, 0.0], dtype=np.complex128), 1),
+        num_qubits=1,
+        total_time=0.1,
+        time_steps=1,
+        num_steps=1,
+        circuit_backend=backend,
+        shots=16,
+    )
+
+    assert simulator.shots == 16
+    assert simulator.simulate().counts is not None
+
+
+@pytest.mark.circuits
+def test_trotter_rejects_a_backend_with_neither_capability():
+    class Neither:
+        name = "neither"
+        capabilities = BackendCapabilities()
+
+    with pytest.raises(ValueError, match="neither shot counts nor Pauli expectations"):
+        _numpy_trotter(circuit_backend=Neither())

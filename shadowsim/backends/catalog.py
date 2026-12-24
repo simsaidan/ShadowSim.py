@@ -45,8 +45,10 @@ def listed_backends() -> list[ListedBackend]:
     Each exported backend module is imported on its own. A missing extra skips
     that module. ``CircuitBackend`` is a protocol, so it is omitted. Each
     record uses the class name and the first line of its docstring. Required
-    constructor arguments appear in ``setup``. A ``shots`` parameter is written
-    as ``{shots}`` so the page can fill the shot budget. ``basis_gates``, when
+    constructor arguments appear in ``setup``. A constructor ``shots`` parameter
+    is written as ``{shots}`` so the page can fill the shot budget. That flag is
+    the builder shot chip, including for Aer. A dual-capable backend with no
+    constructor ``shots`` still lists ``shots`` as false. ``basis_gates``, when
     its default is ``None``, is a gate list written as ``{basis_gates}``. Its
     choices are the class attribute ``BASIS_GATE_NAMES``. Any other parameter
     with a default is a numeric field the page can edit, written as ``{name}``.

@@ -16,6 +16,7 @@ from shadowsim.backends._arguments import (
     _require_shots,
     _UnsupportedCircuitMetrics,
 )
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Barrier, Hadamard, Measure, Prepare, Program, Reset, Unitary
 
 _Pauli = Literal["X", "Z"]
@@ -27,8 +28,8 @@ class QulacsCircuitBackend(_UnsupportedCircuitMetrics):
     ``z_expectations`` and ``x_expectations`` are exact, so ``shots`` and
     ``seed`` are accepted and ignored there. ``run_counts`` samples the
     computational-basis distribution, and the same ``seed`` repeats those
-    counts. The backend stores no ``shots`` attribute, so Trotterization reads
-    the exact expectations.
+    counts. Trotterization reads the exact expectations by default. Passing
+    ``shots`` to ``TrotterizationSimulator`` samples this backend instead.
 
     ``Reset``, a measurement followed by a gate, and state preparation after
     the register has left ``|0...0>`` are rejected. ``depth``, ``width``,
@@ -41,7 +42,10 @@ class QulacsCircuitBackend(_UnsupportedCircuitMetrics):
 
     Attributes:
         name: ``"qulacs"``. Stored on simulation result metadata.
+        capabilities: Sampling and exact Pauli expectations.
     """
+
+    capabilities = BackendCapabilities(sampling=True, expectations=True)
 
     def __init__(self) -> None:
         """Record the Qulacs backend name."""

@@ -175,7 +175,9 @@ def test_create_backend_writes_stub_init_and_test(tmp_path):
     assert exports.index("numpy") < exports.index("penny") < exports.index("qulacs")
     assert all_body.index("NumpyCircuitBackend") < all_body.index("PennyCircuitBackend")
     assert all_body.index("PennyCircuitBackend") < all_body.index("QulacsCircuitBackend")
-    assert 'not hasattr(backend, "shots")' in test.read_text(encoding="utf-8")
+    generated = test.read_text(encoding="utf-8")
+    assert 'not hasattr(backend, "shots")' in generated
+    assert "BackendCapabilities(sampling=True, expectations=True)" in generated
 
 
 def test_create_backend_uses_the_working_directory(tmp_path, monkeypatch):
@@ -219,6 +221,8 @@ def test_generated_expectation_stub_imports_and_raises(tmp_path):
 
     assert backend.name == "bar"
     assert not hasattr(backend, "shots")
+    assert backend.capabilities.sampling is True
+    assert backend.capabilities.expectations is True
     with pytest.raises(NotImplementedError, match="TODO: implement"):
         backend.run_counts(program, shots=1, seed=None)
     with pytest.raises(NotImplementedError, match="TODO: implement"):
@@ -240,9 +244,12 @@ def test_generated_sampling_stub_stores_shots(tmp_path):
     assert "shots: int = 10000" in stub
     assert "_require_shots" in stub
     assert "backend.shots == 4" in test
+    assert "BackendCapabilities(sampling=True, expectations=True)" in test
     backend = module.BarCircuitBackend(shots=4)
     assert backend.name == "bar"
     assert backend.shots == 4
+    assert backend.capabilities.sampling is True
+    assert backend.capabilities.expectations is True
     assert module.BarCircuitBackend().shots == 10000
     with pytest.raises(ValueError, match="positive integer"):
         module.BarCircuitBackend(shots=0)

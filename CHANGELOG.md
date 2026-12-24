@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Circuit backends declare `BackendCapabilities`. Trotterization still reads exact
+expectations from NumPy, Qulacs, and Cirq by default, and `shots=` on
+`TrotterizationSimulator` samples a backend that can return counts. Existing
+constructors, Aer shot budgets, and the builder shot chip stay the same.
+
 ## 1.0.0
 
 First stable release of ShadowSim.py. The package builds and inspects shadow Hamiltonians for small qubit systems, and it benchmarks open- and closed-system simulation algorithms against a classical reference.

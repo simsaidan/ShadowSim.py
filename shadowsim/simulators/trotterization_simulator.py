@@ -5,7 +5,7 @@ from typing import Any, Callable, List, Literal, cast
 
 import scipy
 
-from shadowsim.backends.circuit import CircuitBackend, backend_samples, backend_shots
+from shadowsim.backends.circuit import CircuitBackend
 from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Unitary
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.operator import Operator, _Matrix
@@ -136,19 +136,22 @@ class TrotterizationSimulator(ProductFormulaSimulator):
     """Simulate closed-system dynamics with a Trotter product formula.
 
     ``closed_system`` is true, so Lindblad operators are rejected.
-    Counts come from ``circuit_backend`` when that backend stores ``shots``.
-    Omitting it uses Aer. Before the measurement, each
+    Counts come from ``circuit_backend`` when that backend stores ``shots``,
+    or when ``shots`` is set on a backend that can sample. Omitting the backend
+    uses Aer. Before the measurement, each
     qubit is rotated into its letter of ``basis`` (default all ``Z``). The result
     keeps one counts dict per time point, where bit ``i`` of a key is qubit ``i``.
-    Read them with :meth:`measure`. A backend without a shot budget, such as
-    PauliPropagation, returns the expectation of each qubit's ``basis`` letter
-    from the same circuit with the measurement removed, and the result has no
-    counts. :meth:`measure` reads a one-qubit measurement from that distribution:
+    Read them with :meth:`measure`. A backend that returns expectations, such as
+    PauliPropagation or ``NumpyCircuitBackend`` with no shot request, returns the
+    expectation of each qubit's ``basis`` letter from the same circuit with the
+    measurement removed, and the result has no counts. :meth:`measure` reads a
+    one-qubit measurement from that distribution:
     ``counts["0"]`` is ``(1 + expectation) / 2``, ``counts["1"]`` is
     ``(1 - expectation) / 2``, and ``shots`` is 1. Dividing by ``shots`` gives
     the infinite-shot value, and an expression that uses raw counts without
-    ``shots`` reads those probabilities. Two or more qubits need a sampling backend.
-    The shot count is that backend's ``shots`` attribute when it has one.
+    ``shots`` reads those probabilities. Two or more qubits need a sampling run.
+    The shot count is ``shots`` when it is set, otherwise the backend's ``shots``
+    attribute when it has one.
     With ``workers`` greater than 1, that backend is pickled into each worker process.
 
     ``order=1`` (the default) applies each local term once per slice of width
@@ -186,6 +189,7 @@ class TrotterizationSimulator(ProductFormulaSimulator):
         workers: int = 1,
         circuit_backend: CircuitBackend | None = None,
         basis: str | None = None,
+        shots: int | None = None,
     ) -> None:
         """Initialize a closed-system Trotterization simulator for the given model."""
         super().__init__(
@@ -217,6 +221,7 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             workers=workers,
             circuit_backend=circuit_backend,
             basis=basis,
+            shots=shots,
         )
 
     def _time_point_call(self, t: float, _index: int) -> TimeCall:
@@ -235,7 +240,7 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             {
                 "order": self.order,
                 "verbose": self.verbose,
-                "shots": backend_shots(self.circuit_backend),
+                "shots": self._sampling_shots(),
                 # Same seed the serial loop passes for this circuit.
                 "seed": self.seed,
                 "circuit_backend": self.circuit_backend,
@@ -276,6 +281,6 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             verbose=False,
             basis=self.basis,
         )
-        if not backend_samples(self.circuit_backend):
+        if not self._sampling:
             return program
         return Program(program.num_qubits, program.num_qubits, (*program.operations, *_measure_all(program.num_qubits)))

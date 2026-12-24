@@ -7,6 +7,7 @@ from shadowsim._optional import import_optional
 
 if TYPE_CHECKING:
     from shadowsim.backends.aer import AerCircuitBackend as AerCircuitBackend
+    from shadowsim.backends.circuit import BackendCapabilities as BackendCapabilities
     from shadowsim.backends.circuit import CircuitBackend as CircuitBackend
     from shadowsim.backends.circuit import from_qiskit as from_qiskit
     from shadowsim.backends.circuit import to_qiskit as to_qiskit
@@ -23,6 +24,7 @@ _EXPORTS: dict[str, tuple[str, str | None]] = {
     "NumpyCircuitBackend": ("shadowsim.backends.numpy", None),
     "QulacsCircuitBackend": ("shadowsim.backends.qulacs", "qulacs"),
     "CirqCircuitBackend": ("shadowsim.backends.cirq", "cirq"),
+    "BackendCapabilities": ("shadowsim.backends.circuit", None),
     "CircuitBackend": ("shadowsim.backends.circuit", None),
     "PauliPropagationBackend": ("shadowsim.backends.pauli_propagation", "pauli_propagation"),
     "from_qiskit": ("shadowsim.backends.circuit", "qiskit"),
@@ -35,6 +37,7 @@ from shadowsim.backends.catalog import listed_backends as listed_backends
 
 __all__ = [
     "AerCircuitBackend",
+    "BackendCapabilities",
     "CircuitBackend",
     "CirqCircuitBackend",
     "ListedBackend",

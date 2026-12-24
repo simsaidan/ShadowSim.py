@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
@@ -171,16 +172,74 @@ class CircuitBackend(Protocol):
         ...
 
 
-def backend_samples(backend: object) -> bool:
-    """Return whether ``backend`` stores a shot budget.
+@dataclass(frozen=True)
+class BackendCapabilities:
+    """What a circuit backend can return.
+
+    Attributes:
+        sampling: ``run_counts`` returns shot counts.
+        expectations: ``z_expectations`` and ``x_expectations`` return Pauli values.
+    """
+
+    sampling: bool = False
+    expectations: bool = False
+
+
+_MISSING = object()
+
+
+def backend_capabilities(backend: object) -> BackendCapabilities:
+    """Return the capabilities declared on ``backend``.
+
+    A backend from the 1.0 surface may omit ``capabilities``. A stored ``shots``
+    attribute is then treated as sampling, and its absence as expectations.
 
     Args:
-        backend: Circuit backend. Sampling backends store ``shots``.
+        backend: Circuit backend.
 
     Returns:
-        True when ``backend`` has a ``shots`` attribute.
+        The declared capabilities, or the 1.0 shot-budget fallback.
+
+    Raises:
+        TypeError: ``capabilities`` is present and is not a ``BackendCapabilities``.
     """
-    return hasattr(backend, "shots")
+    declared = getattr(backend, "capabilities", _MISSING)
+    if declared is _MISSING:
+        if hasattr(backend, "shots"):
+            return BackendCapabilities(sampling=True, expectations=True)
+        return BackendCapabilities(sampling=False, expectations=True)
+    if not isinstance(declared, BackendCapabilities):
+        raise TypeError("capabilities must be a BackendCapabilities")
+    return declared
+
+
+def backend_samples(backend: object) -> bool:
+    """Return whether simulators run ``backend`` in sampling mode by default.
+
+    A declared backend samples when it stores a shot budget and
+    ``capabilities.sampling`` is true. A dual-capable backend with no shot
+    budget returns expectations. A backend that omits ``capabilities`` keeps
+    the 1.0 rule: a stored ``shots`` attribute means sampling.
+
+    Args:
+        backend: Circuit backend.
+
+    Returns:
+        True when the default execution mode is sampling.
+
+    Raises:
+        TypeError: ``capabilities`` is present and is not a ``BackendCapabilities``.
+    """
+    declared = getattr(backend, "capabilities", _MISSING)
+    stores_shots = hasattr(backend, "shots")
+    if declared is _MISSING:
+        return stores_shots
+    capabilities = backend_capabilities(backend)
+    if stores_shots:
+        return capabilities.sampling
+    if capabilities.expectations:
+        return False
+    return capabilities.sampling
 
 
 def backend_shots(backend: object) -> int:

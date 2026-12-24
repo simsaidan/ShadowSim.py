@@ -10,7 +10,7 @@ from qiskit_aer import AerSimulator
 from qiskit_aer.backends.backend_utils import BASIS_GATES
 
 from shadowsim.backends._arguments import _qubit_indexes, _require_shots
-from shadowsim.backends.circuit import to_qiskit
+from shadowsim.backends.circuit import BackendCapabilities, to_qiskit
 from shadowsim.backends.program import Program
 from shadowsim.utils.flip_dict import flip_dict
 
@@ -38,9 +38,11 @@ class AerCircuitBackend:
         basis_gates: Gate names passed to ``AerSimulator``, or ``None`` for
             Aer's own basis.
         BASIS_GATE_NAMES: Gate names ``basis_gates`` may contain.
+        capabilities: Sampling, with Pauli expectations estimated from counts.
     """
 
     BASIS_GATE_NAMES = _BASIS_GATE_NAMES
+    capabilities = BackendCapabilities(sampling=True, expectations=True)
 
     def __init__(self, shots: int = 10000, basis_gates: Sequence[str] | None = None) -> None:
         """Store the shot budget and optional compilation basis.
