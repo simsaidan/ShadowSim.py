@@ -156,7 +156,7 @@ backend.z_expectations(program, [0], shots=1, seed=None)  # [cos(0.4)]
 backend.x_expectations(program, [0], shots=1, seed=None)  # [0.0]
 ```
 
-`RX(0.4)` applied to `|0⟩` stays in the YZ plane, so ⟨X⟩ is 0. `run_counts` raises `NotImplementedError`. `TrotterizationSimulator` and the [simulation builder](#simulation-builder) can run a closed Trotter program on this backend: product states are prepared with single-qubit gates, the program is translated to Qiskit and transpiled into gates the reader accepts, and every qubit returns the expectation of its `basis` letter. It is an expectation backend, so it has no shot counts (see [Measurements](#measurements)). Split JMatrix and Hybrid WML sample an ancilla and stay on Aer.
+`RX(0.4)` applied to `|0⟩` stays in the YZ plane, so ⟨X⟩ is 0. `run_counts` raises `NotImplementedError`. `TrotterizationSimulator` and the [simulation builder](#simulation-builder) can run a closed Trotter program on this backend: product states are prepared with single-qubit gates, the program is translated to Qiskit and transpiled into gates the reader accepts, and every qubit returns the expectation of its `basis` letter. It returns Pauli expectations and has no shot counts (see [Measurements](#measurements)). Split JMatrix and Hybrid WML sample an ancilla and stay on Aer.
 
 ### Simulation results
 
@@ -177,18 +177,19 @@ Circuit simulators stop at the measurement. Before measuring, they rotate each
 qubit into its letter of `basis` (default all `Z`; `X` adds a Hadamard, `Y` adds
 S†, stored as a 2×2 unitary, then a Hadamard). What comes back depends on the circuit backend:
 
-- **Sampling backends** such as `AerCircuitBackend` have a `shots` budget and
-  return counts. `result.counts` holds one dict per time point, and `observables`
-  stays empty until you measure. Any `Measurement` can read them.
-- **Expectation backends** such as `PauliPropagationBackend`,
-  `NumpyCircuitBackend`, `QulacsCircuitBackend`, and `CirqCircuitBackend` have
-  no shot budget.
+- **Sampling runs** use a backend that stores a `shots` budget, such as
+  `AerCircuitBackend`, or pass `shots=` to `TrotterizationSimulator` on a
+  backend that can sample. The run returns counts. `result.counts` holds one
+  dict per time point, and `observables` stays empty until you measure. Any
+  `Measurement` can read them.
+- **Expectation runs** are the default for `PauliPropagationBackend`,
+  `NumpyCircuitBackend`, `QulacsCircuitBackend`, and `CirqCircuitBackend`.
   Trotterization fills `observables` with each qubit's ⟨P⟩ for its `basis`
   letter and leaves `counts` empty. A one-qubit measurement is read from that
   distribution: `counts["0"]` is `(1 + ⟨P⟩) / 2`, `counts["1"]` is
   `(1 - ⟨P⟩) / 2`, and `shots` is 1. Dividing by `shots` gives the infinite-shot
   value. An expression that uses raw counts without `shots` reads those
-  probabilities. Two or more qubits need a sampling backend, because the result
+  probabilities. Two or more qubits need a sampling run, because the result
   has no correlations between qubits.
 
 In every counts key, bit `i` is system qubit `i` (Qiskit's order is reversed
@@ -259,10 +260,10 @@ backend. The following backends are supported:
 | Backend | Kind | Simulators | Extra |
 | --- | --- | --- | --- |
 | `AerCircuitBackend` | sampling: returns shot counts from a `shots` budget | Split JMatrix, Trotterization, Hybrid WML | `qiskit` |
-| `NumpyCircuitBackend` | expectation: exact Pauli expectations from a NumPy statevector. `run_counts` can still sample | Trotterization (closed systems) | core |
-| `PauliPropagationBackend` | expectation: returns exact Pauli expectations, no counts | Trotterization (closed systems) | `qiskit` and `pauli_propagation` |
-| `QulacsCircuitBackend` | expectation: exact Pauli expectations from a Qulacs statevector. `run_counts` can still sample | Trotterization (closed systems) | `qulacs` |
-| `CirqCircuitBackend` | expectation: exact Pauli expectations from a Cirq statevector. `run_counts` can still sample | Trotterization (closed systems) | `cirq` |
+| `NumpyCircuitBackend` | exact Pauli expectations by default. `run_counts` can sample, and Trotterization samples when `shots=` is set | Trotterization (closed systems) | core |
+| `PauliPropagationBackend` | exact Pauli expectations, no counts | Trotterization (closed systems) | `qiskit` and `pauli_propagation` |
+| `QulacsCircuitBackend` | exact Pauli expectations by default. `run_counts` can sample, and Trotterization samples when `shots=` is set | Trotterization (closed systems) | `qulacs` |
+| `CirqCircuitBackend` | exact Pauli expectations by default. `run_counts` can sample, and Trotterization samples when `shots=` is set | Trotterization (closed systems) | `cirq` |
 
 `AerCircuitBackend` is the default for the circuit simulators. Split JMatrix
 and Hybrid WML sample an ancilla, so they need a sampling backend. See
@@ -270,11 +271,11 @@ and Hybrid WML sample an ancilla, so they need a sampling backend. See
 [PauliPropagation](#paulipropagation) for the Julia setup.
 
 `NumpyCircuitBackend` is the reference for small circuits. Correctness and
-readability come before performance. It stores no `shots` attribute, so
-Trotterization reads exact ⟨Z⟩ and ⟨X⟩. `run_counts` still samples the
-computational basis, and the same `seed` repeats those counts. `Reset` and a
-measurement followed by a gate are rejected. Split JMatrix and Hybrid WML sample
-an ancilla with `Reset`, so they use Aer.
+readability come before performance. Trotterization reads exact ⟨Z⟩ and ⟨X⟩
+by default. Pass `shots=` to sample that backend instead. `run_counts` still
+samples the computational basis, and the same `seed` repeats those counts.
+`Reset` and a measurement followed by a gate are rejected. Split JMatrix and
+Hybrid WML sample an ancilla with `Reset`, so they use Aer.
 
 Checked circuits agree with Aer statevector probabilities to `1e-8`. One local
 Hamiltonian makes the Trotter product exact: that ⟨Z⟩ curve matches `cos(2t)`
@@ -295,12 +296,12 @@ backend.z_expectations(program, [0], shots=1, seed=None)  # [cos(0.4)]
 backend.x_expectations(program, [0], shots=1, seed=None)  # [0.0]
 ```
 
-`QulacsCircuitBackend` is the same kind of expectation backend, with the
-statevector evolved by Qulacs. It does not need Qiskit. It stores no `shots` attribute, so
-Trotterization reads exact ⟨Z⟩ and ⟨X⟩. `run_counts` still samples the
-computational basis, and the same `seed` repeats those counts. `Reset` and a
-measurement followed by a gate are rejected. Split JMatrix and Hybrid WML sample
-an ancilla with `Reset`, so they use Aer.
+`QulacsCircuitBackend` is the same kind of dual-capable backend, with the
+statevector evolved by Qulacs. It does not need Qiskit. Trotterization reads
+exact ⟨Z⟩ and ⟨X⟩ by default. Pass `shots=` to sample that backend instead.
+`run_counts` still samples the computational basis, and the same `seed` repeats
+those counts. `Reset` and a measurement followed by a gate are rejected. Split
+JMatrix and Hybrid WML sample an ancilla with `Reset`, so they use Aer.
 
 Statevectors agree with `NumpyCircuitBackend` to `1e-8`. One local Hamiltonian
 makes the Trotter product exact: that ⟨Z⟩ curve matches `cos(2t)` to `1e-8`.
@@ -322,12 +323,13 @@ backend.z_expectations(program, [0], shots=1, seed=None)  # [cos(0.4)]
 backend.x_expectations(program, [0], shots=1, seed=None)  # [0.0]
 ```
 
-`CirqCircuitBackend` is the same kind of expectation backend, with the
-statevector evolved by Cirq. It does not need Qiskit. It stores no `shots` attribute, so
-Trotterization reads exact ⟨Z⟩ and ⟨X⟩. `run_counts` still samples the
-computational basis, and the same `seed` repeats those counts. `Reset`, a
-measurement followed by a gate, and circuit metrics are rejected. Split
-JMatrix and Hybrid WML sample an ancilla with `Reset`, so they use Aer.
+`CirqCircuitBackend` is the same kind of dual-capable backend, with the
+statevector evolved by Cirq. It does not need Qiskit. Trotterization reads
+exact ⟨Z⟩ and ⟨X⟩ by default. Pass `shots=` to sample that backend instead.
+`run_counts` still samples the computational basis, and the same `seed` repeats
+those counts. `Reset`, a measurement followed by a gate, and circuit metrics
+are rejected. Split JMatrix and Hybrid WML sample an ancilla with `Reset`, so
+they use Aer.
 
 Statevectors agree with `NumpyCircuitBackend` to `1e-8`. One local Hamiltonian
 makes the Trotter product exact: that ⟨Z⟩ curve matches `cos(2t)` to `1e-8`.
@@ -518,7 +520,7 @@ quantities as the QuTiP `e_ops`: the cavity population on qubits 0 and 1, and th
 emitter population on qubit 2. Every model lists measurements that match its
 `e_ops` this way. Numeric L∞ / L2 /
 MAE / RMSE error metrics vs the reference are available via `error_metrics`.
-Wall-clock time, shot budget (when the circuit backend stores `shots`), and
+Wall-clock time, shot budget (when the run samples), and
 circuit metrics are available via `resource_metrics`. Those metrics are the
 depth, qubit width, gate count, T count, and Toffoli count of the final-time
 circuit after the backend transpiles it. Each is `N/A` when the backend cannot

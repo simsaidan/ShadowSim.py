@@ -96,8 +96,9 @@ def normalize_base_name(raw: str) -> str:
 def normalize_kind(raw: str) -> Kind:
     """Validate a backend kind.
 
-    ``expectation`` stores no shot budget, the same shape as the NumPy backend.
-    ``sampling`` stores ``shots``, the same shape as the Aer backend.
+    ``expectation`` writes a dual-capable backend with no stored shot budget,
+    the same shape as the NumPy backend. ``sampling`` stores ``shots``, the
+    same shape as the Aer backend.
 
     Raises:
         ScaffoldError: ``raw`` is not ``expectation`` or ``sampling``.
@@ -198,7 +199,8 @@ def check_collisions(repo_root: Path, names: BackendNames) -> None:
 def render_stub(names: BackendNames, *, kind: str = "expectation") -> str:
     """Return the source for a new backend stub module.
 
-    ``expectation`` stores no shot budget. ``sampling`` stores ``shots``.
+    ``expectation`` writes dual capabilities and no stored shot budget.
+    ``sampling`` stores ``shots``.
 
     Raises:
         ScaffoldError: ``kind`` is not ``expectation`` or ``sampling``.
@@ -274,6 +276,7 @@ def _render_expectation_stub(names: BackendNames) -> str:
 from collections.abc import Sequence
 
 from shadowsim.backends._arguments import _UnsupportedCircuitMetrics
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
@@ -281,12 +284,15 @@ class {names.class_name}(_UnsupportedCircuitMetrics):
     """Run a program with {names.base_name}.
 
     TODO: replace this docstring with a real description of the backend.
-    This backend stores no ``shots`` attribute, so Trotterization reads exact
-    expectations once ``z_expectations`` and ``x_expectations`` are implemented.
+    This backend declares sampling and expectations. Trotterization reads
+    exact expectations by default. Pass ``shots`` on the simulator to sample.
 
     Attributes:
         name: ``"{names.backend_id}"``. Stored on simulation result metadata.
+        capabilities: Sampling and Pauli expectations.
     """
+
+    capabilities = BackendCapabilities(sampling=True, expectations=True)
 
     def __init__(self) -> None:
         """Record the {names.base_name} backend name."""
@@ -301,6 +307,7 @@ def _render_sampling_stub(names: BackendNames) -> str:
 from collections.abc import Sequence
 
 from shadowsim.backends._arguments import _require_shots, _UnsupportedCircuitMetrics
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
@@ -308,12 +315,16 @@ class {names.class_name}(_UnsupportedCircuitMetrics):
     """Run a program with {names.base_name} and return shot counts.
 
     TODO: replace this docstring with a real description of the backend.
-    ``shots`` is the shot budget simulators pass to each run.
+    ``shots`` is the shot budget simulators pass to each run. Pauli
+    expectations are estimated from those counts.
 
     Attributes:
         name: ``"{names.backend_id}"``. Stored on simulation result metadata.
         shots: Shot budget stored for simulators that sample.
+        capabilities: Sampling, with Pauli expectations estimated from counts.
     """
+
+    capabilities = BackendCapabilities(sampling=True, expectations=True)
 
     def __init__(self, shots: int = 10000) -> None:
         """Store the shot budget.
@@ -334,6 +345,7 @@ def _render_expectation_test(names: BackendNames) -> str:
     return f'''import pytest
 
 from shadowsim.backends import {names.class_name}
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
@@ -345,6 +357,7 @@ def test_{names.snake_name}_backend_name():
     backend = _backend()
     assert backend.name == "{names.backend_id}"
     assert not hasattr(backend, "shots")
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
 
 
 def test_{names.snake_name}_backend_methods_not_implemented():
@@ -364,6 +377,7 @@ def _render_sampling_test(names: BackendNames) -> str:
     return f'''import pytest
 
 from shadowsim.backends import {names.class_name}
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
@@ -375,6 +389,7 @@ def test_{names.snake_name}_backend_name():
     backend = _backend()
     assert backend.name == "{names.backend_id}"
     assert backend.shots == 4
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
 
 
 def test_{names.snake_name}_backend_methods_not_implemented():
@@ -506,7 +521,7 @@ def create_backend(
 ) -> BackendNames:
     """Validate, check collisions, and write the stub, export, and test.
 
-    ``kind="expectation"`` writes a backend with no ``shots`` attribute.
+    ``kind="expectation"`` writes dual capabilities and no ``shots`` attribute.
     ``kind="sampling"`` writes a backend that stores ``shots``. On failure the
     stub and test are removed and ``__init__.py`` is restored.
 
@@ -590,7 +605,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--kind",
         choices=["expectation", "sampling"],
-        help="expectation stores no shot budget; sampling stores shots. Prompted if omitted.",
+        help="expectation writes dual capabilities and no shot budget; sampling stores shots. Prompted if omitted.",
     )
     return parser
 

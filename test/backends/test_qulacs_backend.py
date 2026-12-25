@@ -8,6 +8,7 @@ pytestmark = pytest.mark.qulacs
 pytest.importorskip("qulacs")
 
 from shadowsim import backends
+from shadowsim.backends.circuit import BackendCapabilities, backend_samples
 from shadowsim.backends.program import Hadamard, Measure, Prepare, Program, Reset, Unitary
 from shadowsim.backends.qulacs import QulacsCircuitBackend
 
@@ -28,6 +29,8 @@ def test_qulacs_backend_is_exported() -> None:
     assert "QulacsCircuitBackend" in dir(backends)
     assert backend.name == "qulacs"
     assert not hasattr(backend, "shots")
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend_samples(backend) is False
 
 
 def test_expectations_are_exact_and_ignore_shots_and_seed() -> None:

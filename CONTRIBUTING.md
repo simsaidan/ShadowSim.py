@@ -122,8 +122,8 @@ Omit `--name` or `--kind` to be prompted. The name must be **PascalCase** (no
 spaces). A trailing `CircuitBackend` or `Backend` is stripped, so `Cirq` and
 `CirqCircuitBackend` both become `CirqCircuitBackend`. `Backend`, `Circuit`, and
 `CircuitBackend` are reserved. Names that already exist are refused.
-`--kind expectation` writes a backend with no `shots` attribute, the same shape
-as NumPy. `--kind sampling` writes a backend that stores `shots`, the same
+`--kind expectation` writes dual capabilities and no `shots` attribute, the same
+shape as NumPy. `--kind sampling` writes a backend that stores `shots`, the same
 shape as Aer. The command writes:
 
 - `shadowsim/backends/{name}.py` — stub whose `run_counts`, `z_expectations`,

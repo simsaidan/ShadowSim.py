@@ -12,7 +12,7 @@ from qiskit.circuit import CircuitInstruction
 
 from shadowsim._optional import import_optional
 from shadowsim.backends._arguments import _qubit_indexes, _UnsupportedCircuitMetrics
-from shadowsim.backends.circuit import to_qiskit
+from shadowsim.backends.circuit import BackendCapabilities, to_qiskit
 from shadowsim.backends.program import Program
 
 # OpenQASMInterface exists on this revision, not on the package's current main branch.
@@ -62,7 +62,10 @@ class PauliPropagationBackend(_UnsupportedCircuitMetrics):
         name: ``"pauli_propagation"``. Stored on simulation result metadata.
         max_weight: Largest Pauli weight kept during propagation. ``inf`` keeps every weight.
         min_abs_coeff: Smallest coefficient magnitude kept during propagation.
+        capabilities: Pauli expectations. Shot counts are not available.
     """
+
+    capabilities = BackendCapabilities(sampling=False, expectations=True)
 
     def __init__(self, *, max_weight: float = _MAX_WEIGHT, min_abs_coeff: float = _MIN_ABS_COEFF) -> None:
         """Record the PauliPropagation backend name and truncation settings.

@@ -5,7 +5,8 @@ from time import perf_counter
 from typing import Any, Literal, cast
 
 from shadowsim._optional import import_optional
-from shadowsim.backends.circuit import CircuitBackend, backend_samples, backend_shots
+from shadowsim.backends._arguments import _require_shots
+from shadowsim.backends.circuit import CircuitBackend, backend_capabilities, backend_samples, backend_shots
 from shadowsim.backends.program import Barrier, Hadamard, Measure, Operation, Unitary
 from shadowsim.simulators._time_points import TimeCall, map_time_points
 from shadowsim.simulators.reducers import QUBIT_EXPECTATIONS
@@ -121,6 +122,40 @@ def _system_counts(counts: dict[str, int], skip: int = 0) -> dict[str, int]:
     return system
 
 
+def _resolve_execution(
+    backend: object,
+    shots: int | None,
+    *,
+    requires_sampling: bool,
+    sampling_error: str,
+) -> tuple[bool, int | None]:
+    """Return whether this run samples, and the shot count when it does.
+
+    A requested ``shots`` samples when the backend can. A backend that stores
+    ``shots`` keeps that budget, and a requested count must match it. With no
+    request, the backend's default mode is used.
+    """
+    capabilities = backend_capabilities(backend)
+    requested = None if shots is None else _require_shots(shots)
+    stores_shots = hasattr(backend, "shots")
+    if requested is not None:
+        if not capabilities.sampling:
+            raise ValueError("this backend does not support shot counts")
+        if stores_shots:
+            stored = backend_shots(backend)
+            if stored != requested:
+                raise ValueError("shots must match the backend shot budget")
+            return True, stored
+        return True, requested
+    if backend_samples(backend):
+        return True, backend_shots(backend)
+    if requires_sampling:
+        raise ValueError(sampling_error)
+    if not capabilities.expectations:
+        raise ValueError("this backend returns neither shot counts nor Pauli expectations")
+    return False, None
+
+
 class ProductFormulaSimulator(Simulator):
     """Check shared run settings and simulate each time point.
 
@@ -128,10 +163,10 @@ class ProductFormulaSimulator(Simulator):
     ``_time_point_call`` in its own module. That call is the circuit for one time.
     ``simulate`` runs it at every time in ``tlist``, serially or on a process pool.
 
-    ``requires_sampling_backend`` rejects a backend with no shot budget.
+    ``requires_sampling_backend`` rejects a run that does not sample.
     ``sampling_backend_error`` is the message. ``counts_skip`` is how many leading
-    circuit qubits are dropped from each counts key. A backend without a shot
-    budget runs in the calling process. A subclass that accepts one implements
+    circuit qubits are dropped from each counts key. An expectation run stays in
+    the calling process. A subclass that accepts one implements
     ``_expectation_samples``.
     """
 
@@ -149,6 +184,8 @@ class ProductFormulaSimulator(Simulator):
     basis: str
     progress: ProgressCallback | None
     workers: int
+    shots: int | None
+    _sampling: bool
 
     def _configure_run(
         self,
@@ -162,6 +199,7 @@ class ProductFormulaSimulator(Simulator):
         basis: str | None,
         trotter_depth: int | None = None,
         order: Literal[1, 2] | None = None,
+        shots: int | None = None,
     ) -> None:
         """Check and store the shared run settings.
 
@@ -180,13 +218,18 @@ class ProductFormulaSimulator(Simulator):
             trotter_depth: Slices inside one time sample. Omit it when the subclass
                 has no product-formula depth.
             order: Product order ``1`` or ``2``. Omit it with ``trotter_depth``.
+            shots: Shot count for this run. ``None`` uses the backend default.
 
         Raises:
-            TypeError: ``seed`` or ``workers`` has the wrong type.
+            TypeError: ``seed`` or ``workers`` has the wrong type, or backend
+                capabilities have the wrong type.
             ValueError: ``workers`` or ``trotter_depth`` is not positive, ``order``
-                is not 1 or 2, ``basis`` is malformed, the backend shot count is
-                invalid, a sampling-only subclass has no shot budget, or a backend
-                without a shot budget is paired with ``workers`` greater than 1.
+                is not 1 or 2, ``basis`` is malformed, the shot count is invalid,
+                a sampling-only subclass is not sampling, the backend cannot
+                sample a requested shot count, the requested count does not match
+                the backend budget, the backend returns neither counts nor
+                expectations, or an expectation run is paired with ``workers``
+                greater than 1.
         """
         _check_seed(seed)
         checked_workers = _check_workers(workers)
@@ -195,11 +238,13 @@ class ProductFormulaSimulator(Simulator):
         if order is not None:
             _check_order(order)
         chosen = circuit_backend if circuit_backend is not None else _default_circuit_backend()
-        if backend_samples(chosen):
-            backend_shots(chosen)
-        elif self.requires_sampling_backend:
-            raise ValueError(self.sampling_backend_error)
-        elif checked_workers != 1:
+        sampling, resolved_shots = _resolve_execution(
+            chosen,
+            shots,
+            requires_sampling=self.requires_sampling_backend,
+            sampling_error=self.sampling_backend_error,
+        )
+        if not sampling and checked_workers != 1:
             raise ValueError("a backend without a shot budget runs in the calling process")
         checked_basis = _checked_basis(basis, self.num_qubits)
 
@@ -210,6 +255,8 @@ class ProductFormulaSimulator(Simulator):
         self.workers = checked_workers
         self.circuit_backend = chosen
         self.basis = checked_basis
+        self.shots = resolved_shots
+        self._sampling = sampling
         self._records_product_order = trotter_depth is not None and order is not None
         if trotter_depth is not None:
             self.trotter_depth = trotter_depth
@@ -251,7 +298,7 @@ class ProductFormulaSimulator(Simulator):
 
     def _simulate_serial(self) -> tuple[list[list[float]], list[dict[str, int]] | None]:
         """Run every time point on this process, in ``tlist`` order."""
-        sampling = backend_samples(self.circuit_backend)
+        sampling = self._sampling
         width = 0 if sampling else self.num_qubits
         results: list[list[float]] = [[] for _ in range(width)]
         counts_by_time: list[dict[str, int]] = []
@@ -300,8 +347,8 @@ class ProductFormulaSimulator(Simulator):
             metadata["order"] = self.order
         metadata["basis"] = self.basis
         metadata["circuit_backend"] = self.circuit_backend.name
-        if backend_samples(self.circuit_backend):
-            metadata["shots"] = backend_shots(self.circuit_backend)
+        if self._sampling:
+            metadata["shots"] = self._sampling_shots()
         else:
             metadata["observable_kind"] = QUBIT_EXPECTATIONS
         metadata.update(self._extra_metadata())
@@ -331,11 +378,17 @@ class ProductFormulaSimulator(Simulator):
             return ""
         return f"trotter_depth={self.trotter_depth}, order={self.order}, "
 
+    def _sampling_shots(self) -> int:
+        """Return the shot count for a sampling run."""
+        if self.shots is None:
+            raise RuntimeError("sampling shots are missing")  # pragma: no cover
+        return self.shots
+
     def _shots_field(self) -> str:
         """Return the shot budget for ``str`` and ``repr``, or an empty string."""
-        if not backend_samples(self.circuit_backend):
+        if not self._sampling:
             return ""
-        return f"shots={backend_shots(self.circuit_backend)}, "
+        return f"shots={self._sampling_shots()}, "
 
     def __str__(self) -> str:
         """Return a short string representation of the simulator."""

@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from shadowsim.backends._arguments import _UnsupportedCircuitMetrics
+from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.numpy_statevector import expectations, sample_counts
 from shadowsim.backends.program import Program
 
@@ -17,8 +18,8 @@ class NumpyCircuitBackend(_UnsupportedCircuitMetrics):
     before performance. ``z_expectations`` and ``x_expectations`` are exact, so
     ``shots`` and ``seed`` are accepted and ignored there. ``run_counts`` samples
     the computational-basis distribution, and the same ``seed`` repeats those
-    counts. The backend stores no ``shots`` attribute, so Trotterization reads
-    the exact expectations.
+    counts. Trotterization reads the exact expectations by default. Passing
+    ``shots`` to ``TrotterizationSimulator`` samples this backend instead.
 
     ``Reset``, a measurement followed by a gate, and ``Prepare`` after the
     register has left ``|0...0>`` are rejected. ``depth``, ``width``,
@@ -32,7 +33,10 @@ class NumpyCircuitBackend(_UnsupportedCircuitMetrics):
 
     Attributes:
         name: ``"numpy"``. Stored on simulation result metadata.
+        capabilities: Sampling and exact Pauli expectations.
     """
+
+    capabilities = BackendCapabilities(sampling=True, expectations=True)
 
     def __init__(self) -> None:
         """Record the NumPy backend name."""

@@ -15,7 +15,7 @@ pytest.importorskip("qiskit")
 from qiskit import QuantumCircuit
 
 from shadowsim import backends
-from shadowsim.backends.circuit import from_qiskit, to_qiskit
+from shadowsim.backends.circuit import BackendCapabilities, backend_samples, from_qiskit, to_qiskit
 from shadowsim.backends.pauli_propagation import PauliPropagationBackend
 
 
@@ -23,6 +23,8 @@ def test_pauli_propagation_backend_is_exported():
     backend = PauliPropagationBackend()
     assert backends.PauliPropagationBackend is PauliPropagationBackend
     assert backend.name == "pauli_propagation"
+    assert backend.capabilities == BackendCapabilities(sampling=False, expectations=True)
+    assert backend_samples(backend) is False
     assert backend.max_weight == math.inf
     assert backend.min_abs_coeff == 1e-10
     tuned = PauliPropagationBackend(max_weight=4, min_abs_coeff=1e-8)

@@ -16,7 +16,7 @@ from qiskit_aer import AerSimulator
 
 import shadowsim.backends.aer as aer_backend_module
 from shadowsim.backends.aer import AerCircuitBackend
-from shadowsim.backends.circuit import from_qiskit, to_qiskit
+from shadowsim.backends.circuit import BackendCapabilities, backend_samples, from_qiskit, to_qiskit
 from shadowsim.backends.program import Barrier, Hadamard, Measure, Prepare, Program, Reset, Unitary
 from shadowsim.core import LocalHamiltonian, State
 from shadowsim.simulators import Measurement, SplitJMatrixSimulator, TrotterizationSimulator
@@ -274,6 +274,8 @@ def test_aer_circuit_metrics_count_the_transpiled_circuit():
     compiled = transpile(to_qiskit(program), AerSimulator())
     backend = AerCircuitBackend()
 
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend_samples(backend) is True
     assert backend.depth(program) == compiled.depth()
     assert backend.width(program) == compiled.num_qubits == 3
     assert backend.gate_count(program) == compiled.size()
