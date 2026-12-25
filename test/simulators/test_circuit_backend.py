@@ -274,7 +274,7 @@ def test_aer_circuit_metrics_count_the_transpiled_circuit():
     compiled = transpile(to_qiskit(program), AerSimulator())
     backend = AerCircuitBackend()
 
-    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True, metrics=True)
     assert backend_samples(backend) is True
     assert backend.depth(program) == compiled.depth()
     assert backend.width(program) == compiled.num_qubits == 3

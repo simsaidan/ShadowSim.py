@@ -5,7 +5,7 @@ from typing import Any, Callable, List, Literal, cast
 import numpy as np
 import scipy
 
-from shadowsim.backends.circuit import CircuitBackend, backend_shots
+from shadowsim.backends.circuit import SamplingBackend, backend_shots
 from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Reset, Unitary
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.local_operator import LocalOperator
@@ -105,7 +105,7 @@ def _split_jmatrix(
     verbose: bool = False,
     shots: int = 10000,
     seed: int | None = None,
-    circuit_backend: CircuitBackend | None = None,
+    circuit_backend: SamplingBackend | None = None,
     basis: str | None = None,
 ) -> dict[str, Any]:
     """Run one Split JMatrix circuit and return counts, including the ancilla bit.
@@ -129,7 +129,9 @@ def _split_jmatrix(
         verbose=verbose,
         basis=basis,
     )
-    counts_backend = circuit_backend if circuit_backend is not None else _default_circuit_backend()
+    counts_backend = (
+        circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
+    )
     return counts_backend.run_counts(circ, shots=shots, seed=seed)
 
 
@@ -180,7 +182,7 @@ class SplitJMatrixSimulator(ProductFormulaSimulator):
         seed: int | None = None,
         progress: ProgressCallback | None = None,
         workers: int = 1,
-        circuit_backend: CircuitBackend | None = None,
+        circuit_backend: SamplingBackend | None = None,
         basis: str | None = None,
     ) -> None:
         """Initialize a Split JMatrix simulator for the given model."""
@@ -232,7 +234,7 @@ class SplitJMatrixSimulator(ProductFormulaSimulator):
                 "shots": backend_shots(self.circuit_backend),
                 # Same seed the serial loop passes for this circuit.
                 "seed": self.seed,
-                "circuit_backend": self.circuit_backend,
+                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
                 "basis": self.basis,
             },
         )

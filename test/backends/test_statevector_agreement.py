@@ -22,7 +22,7 @@ pytest.importorskip("scipy")
 
 from backends.agreement_programs import hadamard_counts, programs
 
-from shadowsim.backends.circuit import CircuitBackend
+from shadowsim.backends.circuit import SamplingBackend
 from shadowsim.backends.cirq import CirqCircuitBackend
 from shadowsim.backends.cirq import _cirq as _load_cirq
 from shadowsim.backends.cirq import _evolve as _evolve_cirq
@@ -46,7 +46,7 @@ _ReadAmplitudes = Callable[[Program], np.ndarray]
 class _Case(NamedTuple):
     """One statevector backend and the way its amplitudes are read."""
 
-    backend: Callable[[], CircuitBackend]
+    backend: Callable[[], SamplingBackend]
     amplitudes: _ReadAmplitudes
     name: str
 
@@ -64,7 +64,7 @@ def _cirq_amplitudes(program: Program) -> np.ndarray:
 
 def _parameters() -> list[pytest.ParameterSet]:
     """Return one parameter per statevector backend, skipped when its extra is missing."""
-    rows: list[tuple[str, pytest.MarkDecorator, Callable[[], CircuitBackend], _ReadAmplitudes]] = [
+    rows: list[tuple[str, pytest.MarkDecorator, Callable[[], SamplingBackend], _ReadAmplitudes]] = [
         ("qulacs", pytest.mark.qulacs, QulacsCircuitBackend, _qulacs_amplitudes),
         ("cirq", pytest.mark.cirq, CirqCircuitBackend, _cirq_amplitudes),
     ]

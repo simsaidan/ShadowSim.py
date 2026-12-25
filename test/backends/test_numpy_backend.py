@@ -25,7 +25,7 @@ def test_numpy_backend_is_exported():
     assert "NumpyCircuitBackend" in dir(backends)
     assert backend.name == "numpy"
     assert not hasattr(backend, "shots")
-    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True, metrics=False)
     assert backend_samples(backend) is False
 
 
@@ -69,8 +69,5 @@ def test_expectations_reject_a_bad_qubit_index(qubit):
 
 
 @pytest.mark.parametrize("method", ["depth", "width", "gate_count", "t_count", "toffoli_count"])
-def test_circuit_metrics_are_not_supported(method: str):
-    program = Program(1, 0, [])
-
-    with pytest.raises(NotImplementedError, match="circuit metrics"):
-        getattr(NumpyCircuitBackend(), method)(program)
+def test_circuit_metrics_are_absent(method: str):
+    assert not hasattr(NumpyCircuitBackend(), method)

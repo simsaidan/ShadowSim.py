@@ -5,7 +5,7 @@ from typing import Any, Callable, List, Literal, cast
 
 import scipy
 
-from shadowsim.backends.circuit import CircuitBackend
+from shadowsim.backends.circuit import ExpectationBackend, SamplingBackend
 from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Unitary
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.operator import Operator, _Matrix
@@ -103,7 +103,7 @@ def _trotter_circuit_counts(
     verbose: bool = False,
     shots: int = 10000,
     seed: int | None = None,
-    circuit_backend: CircuitBackend | None = None,
+    circuit_backend: SamplingBackend | None = None,
     basis: str | None = None,
 ) -> dict[str, Any]:
     """Run a closed-system product formula and return counts.
@@ -128,7 +128,9 @@ def _trotter_circuit_counts(
         basis=basis,
     )
     measured = Program(num_qubits, num_qubits, (*program.operations, *_measure_all(num_qubits)))
-    counts_backend = circuit_backend if circuit_backend is not None else _default_circuit_backend()
+    counts_backend = (
+        circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
+    )
     return counts_backend.run_counts(measured, shots=shots, seed=seed)
 
 
@@ -187,7 +189,7 @@ class TrotterizationSimulator(ProductFormulaSimulator):
         seed: int | None = None,
         progress: ProgressCallback | None = None,
         workers: int = 1,
-        circuit_backend: CircuitBackend | None = None,
+        circuit_backend: SamplingBackend | ExpectationBackend | None = None,
         basis: str | None = None,
         shots: int | None = None,
     ) -> None:
@@ -243,7 +245,7 @@ class TrotterizationSimulator(ProductFormulaSimulator):
                 "shots": self._sampling_shots(),
                 # Same seed the serial loop passes for this circuit.
                 "seed": self.seed,
-                "circuit_backend": self.circuit_backend,
+                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
                 "basis": self.basis,
             },
         )
@@ -262,7 +264,8 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             basis=self.basis,
         )
         qubits = list(range(self.num_qubits))
-        values = self.circuit_backend.z_expectations(circuit, qubits, shots=1, seed=self.seed)
+        backend = cast(ExpectationBackend, self.circuit_backend)
+        values = backend.z_expectations(circuit, qubits, shots=1, seed=self.seed)
         return [float(value) for value in values]
 
     def metrics_circuit(self) -> Program:

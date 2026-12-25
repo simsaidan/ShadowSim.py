@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 from typing import Literal
 
-from shadowsim.backends._arguments import _UnsupportedCircuitMetrics
 from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.numpy_statevector import expectations, sample_counts
 from shadowsim.backends.program import Program
@@ -11,7 +10,7 @@ from shadowsim.backends.program import Program
 _Pauli = Literal["X", "Z"]
 
 
-class NumpyCircuitBackend(_UnsupportedCircuitMetrics):
+class NumpyCircuitBackend:
     """Evolve one program with a NumPy statevector.
 
     This is the reference for small programs. Correctness and readability come
@@ -36,7 +35,7 @@ class NumpyCircuitBackend(_UnsupportedCircuitMetrics):
         capabilities: Sampling and exact Pauli expectations.
     """
 
-    capabilities = BackendCapabilities(sampling=True, expectations=True)
+    capabilities = BackendCapabilities(sampling=True, expectations=True, metrics=False)
 
     def __init__(self) -> None:
         """Record the NumPy backend name."""

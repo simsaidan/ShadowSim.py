@@ -23,7 +23,7 @@ def test_pauli_propagation_backend_is_exported():
     backend = PauliPropagationBackend()
     assert backends.PauliPropagationBackend is PauliPropagationBackend
     assert backend.name == "pauli_propagation"
-    assert backend.capabilities == BackendCapabilities(sampling=False, expectations=True)
+    assert backend.capabilities == BackendCapabilities(sampling=False, expectations=True, metrics=False)
     assert backend_samples(backend) is False
     assert backend.max_weight == math.inf
     assert backend.min_abs_coeff == 1e-10
@@ -43,19 +43,13 @@ def test_pauli_propagation_backend_is_exported():
     assert "PauliPropagationBackend" in dir(backends)
 
 
-def test_run_counts_is_not_supported():
-    circuit = QuantumCircuit(1)
-
-    with pytest.raises(NotImplementedError, match="shot counts"):
-        PauliPropagationBackend().run_counts(from_qiskit(circuit), shots=1, seed=None)
+def test_run_counts_is_absent():
+    assert not hasattr(PauliPropagationBackend(), "run_counts")
 
 
 @pytest.mark.parametrize("method", ["depth", "width", "gate_count", "t_count", "toffoli_count"])
-def test_circuit_metrics_are_not_supported(method: str):
-    circuit = QuantumCircuit(1)
-
-    with pytest.raises(NotImplementedError, match="circuit metrics"):
-        getattr(PauliPropagationBackend(), method)(circuit)
+def test_circuit_metrics_are_absent(method: str):
+    assert not hasattr(PauliPropagationBackend(), method)
 
 
 def test_expectations_require_the_pauli_propagation_extra(monkeypatch):

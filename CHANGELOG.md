@@ -7,6 +7,12 @@ expectations from NumPy, Qulacs, and Cirq by default, and `shots=` on
 `TrotterizationSimulator` samples a backend that can return counts. Existing
 constructors, Aer shot budgets, and the builder shot chip stay the same.
 
+`SamplingBackend`, `ExpectationBackend`, and `CircuitMetrics` split the circuit
+backend surface. `CircuitBackend` remains the combination of those three.
+`BackendCapabilities` records `metrics`. PauliPropagation omits `run_counts`.
+NumPy, Qulacs, Cirq, and PauliPropagation omit compiled-circuit metric methods,
+and resource metrics report `N/A` for those backends.
+
 ## 1.0.0
 
 First stable release of ShadowSim.py. The package builds and inspects shadow Hamiltonians for small qubit systems, and it benchmarks open- and closed-system simulation algorithms against a classical reference.

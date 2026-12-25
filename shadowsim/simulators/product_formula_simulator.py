@@ -6,7 +6,14 @@ from typing import Any, Literal, cast
 
 from shadowsim._optional import import_optional
 from shadowsim.backends._arguments import _require_shots
-from shadowsim.backends.circuit import CircuitBackend, backend_capabilities, backend_samples, backend_shots
+from shadowsim.backends.circuit import (
+    CircuitBackend,
+    ExpectationBackend,
+    SamplingBackend,
+    backend_capabilities,
+    backend_samples,
+    backend_shots,
+)
 from shadowsim.backends.program import Barrier, Hadamard, Measure, Operation, Unitary
 from shadowsim.simulators._time_points import TimeCall, map_time_points
 from shadowsim.simulators.reducers import QUBIT_EXPECTATIONS
@@ -180,7 +187,7 @@ class ProductFormulaSimulator(Simulator):
     order: Literal[1, 2]
     verbose: bool
     seed: int | None
-    circuit_backend: CircuitBackend
+    circuit_backend: SamplingBackend | ExpectationBackend
     basis: str
     progress: ProgressCallback | None
     workers: int
@@ -195,7 +202,7 @@ class ProductFormulaSimulator(Simulator):
         seed: int | None,
         progress: ProgressCallback | None,
         workers: int,
-        circuit_backend: CircuitBackend | None,
+        circuit_backend: SamplingBackend | ExpectationBackend | None,
         basis: str | None,
         trotter_depth: int | None = None,
         order: Literal[1, 2] | None = None,

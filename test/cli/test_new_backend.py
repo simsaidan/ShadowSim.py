@@ -82,6 +82,12 @@ def test_normalize_rejects_invalid_names():
         normalize_base_name("BackendBackend")
     with pytest.raises(ScaffoldError, match="reserved"):
         normalize_base_name("CircuitCircuitBackend")
+    with pytest.raises(ScaffoldError, match="reserved"):
+        normalize_base_name("SamplingBackend")
+    with pytest.raises(ScaffoldError, match="reserved"):
+        normalize_base_name("ExpectationBackend")
+    with pytest.raises(ScaffoldError, match="reserved"):
+        normalize_base_name("CircuitMetrics")
 
 
 def test_derive_names_strips_backend_suffixes():
@@ -229,8 +235,7 @@ def test_generated_expectation_stub_imports_and_raises(tmp_path):
         backend.z_expectations(program, [0], shots=1, seed=None)
     with pytest.raises(NotImplementedError, match="TODO: implement"):
         backend.x_expectations(program, [0], shots=1, seed=None)
-    with pytest.raises(NotImplementedError, match="does not support circuit metrics"):
-        backend.depth(program)
+    assert not hasattr(backend, "depth")
 
 
 def test_generated_sampling_stub_stores_shots(tmp_path):
@@ -259,6 +264,7 @@ def test_generated_sampling_stub_stores_shots(tmp_path):
         backend.z_expectations(program, [0], shots=1, seed=None)
     with pytest.raises(NotImplementedError, match="TODO: implement"):
         backend.x_expectations(program, [0], shots=1, seed=None)
+    assert not hasattr(backend, "depth")
 
 
 def test_render_rejects_unknown_kind():

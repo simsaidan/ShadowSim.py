@@ -9,7 +9,7 @@ import numpy as np
 import numpy.typing as npt
 
 from shadowsim._optional import import_optional
-from shadowsim.backends.circuit import CircuitBackend, backend_samples, backend_shots
+from shadowsim.backends.circuit import ExpectationBackend, backend_samples, backend_shots
 from shadowsim.backends.program import Prepare, Program, Unitary
 from shadowsim.core.hamiltonian import Hamiltonian
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
@@ -385,7 +385,7 @@ def _signed_expectations(
     shadow_state: ShadowState,
     h_s_dimension: int,
     times: npt.NDArray[np.float64],
-    circuit_backend: CircuitBackend,
+    circuit_backend: ExpectationBackend,
     *,
     seed: int | None,
 ) -> list[npt.NDArray[np.float64]]:
@@ -427,7 +427,7 @@ def run_shadow_simulation(
     *,
     total_time: float,
     time_steps: int,
-    circuit_backend: CircuitBackend,
+    circuit_backend: ExpectationBackend,
     num_qubits: int | None = None,
     shadow_observables: OperatorSet | None = None,
     seed: int | None = None,

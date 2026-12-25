@@ -20,7 +20,6 @@ from shadowsim.backends._arguments import (
     _qubit_indexes,
     _require_seed,
     _require_shots,
-    _UnsupportedCircuitMetrics,
 )
 from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Barrier, Hadamard, Measure, Prepare, Program, Reset, Unitary
@@ -28,7 +27,7 @@ from shadowsim.backends.program import Barrier, Hadamard, Measure, Prepare, Prog
 _Pauli = Literal["X", "Z"]
 
 
-class CirqCircuitBackend(_UnsupportedCircuitMetrics):
+class CirqCircuitBackend:
     """Evolve one program with the Cirq statevector simulator.
 
     ``z_expectations`` and ``x_expectations`` are exact, so ``shots`` and
@@ -51,7 +50,7 @@ class CirqCircuitBackend(_UnsupportedCircuitMetrics):
         capabilities: Sampling and exact Pauli expectations.
     """
 
-    capabilities = BackendCapabilities(sampling=True, expectations=True)
+    capabilities = BackendCapabilities(sampling=True, expectations=True, metrics=False)
 
     def __init__(self) -> None:
         """Record the Cirq backend name."""

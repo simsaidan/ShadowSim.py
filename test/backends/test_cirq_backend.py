@@ -29,7 +29,7 @@ def test_cirq_backend_is_exported() -> None:
     assert "CirqCircuitBackend" in dir(backends)
     assert backend.name == "cirq"
     assert not hasattr(backend, "shots")
-    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True)
+    assert backend.capabilities == BackendCapabilities(sampling=True, expectations=True, metrics=False)
     assert backend_samples(backend) is False
 
 
@@ -111,11 +111,8 @@ def test_run_counts_rejects_a_bad_seed(seed: object) -> None:
 
 
 @pytest.mark.parametrize("method", ["depth", "width", "gate_count", "t_count", "toffoli_count"])
-def test_circuit_metrics_are_not_supported(method: str) -> None:
-    program = Program(1, 0, [])
-
-    with pytest.raises(NotImplementedError, match="circuit metrics"):
-        getattr(CirqCircuitBackend(), method)(program)
+def test_circuit_metrics_are_absent(method: str) -> None:
+    assert not hasattr(CirqCircuitBackend(), method)
 
 
 def test_an_unknown_operation_is_rejected() -> None:
