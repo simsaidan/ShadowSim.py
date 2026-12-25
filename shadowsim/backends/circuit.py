@@ -26,8 +26,8 @@ if TYPE_CHECKING:
     from qiskit.circuit import Instruction
 
 
-class CircuitBackend(Protocol):
-    """Execute one program and return shot counts or Pauli expectations.
+class SamplingBackend(Protocol):
+    """Run one program and return shot counts.
 
     Attributes:
         name: Identifier stored on simulation result metadata.
@@ -47,6 +47,16 @@ class CircuitBackend(Protocol):
             Mapping from bitstring to shot count.
         """
         ...
+
+
+class ExpectationBackend(Protocol):
+    """Return Pauli expectations for one program.
+
+    Attributes:
+        name: Identifier stored on simulation result metadata.
+    """
+
+    name: str
 
     def z_expectations(
         self,
@@ -95,6 +105,10 @@ class CircuitBackend(Protocol):
             ValueError: An index is outside ``program``.
         """
         ...
+
+
+class CircuitMetrics(Protocol):
+    """Report compiled-circuit size for one program."""
 
     def depth(self, program: Program) -> int:
         """Return the depth of ``program`` after compilation for this backend.
@@ -172,6 +186,14 @@ class CircuitBackend(Protocol):
         ...
 
 
+class CircuitBackend(SamplingBackend, ExpectationBackend, CircuitMetrics, Protocol):
+    """Sample a program, return Pauli expectations, and report compiled-circuit metrics.
+
+    Attributes:
+        name: Identifier stored on simulation result metadata.
+    """
+
+
 @dataclass(frozen=True)
 class BackendCapabilities:
     """What a circuit backend can return.
@@ -179,10 +201,13 @@ class BackendCapabilities:
     Attributes:
         sampling: ``run_counts`` returns shot counts.
         expectations: ``z_expectations`` and ``x_expectations`` return Pauli values.
+        metrics: ``depth``, ``width``, ``gate_count``, ``t_count``, and
+            ``toffoli_count`` return compiled-circuit counts.
     """
 
     sampling: bool = False
     expectations: bool = False
+    metrics: bool = False
 
 
 _MISSING = object()

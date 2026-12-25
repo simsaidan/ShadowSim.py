@@ -10,7 +10,7 @@ from typing import Any, cast
 import numpy as np
 import scipy.linalg
 
-from shadowsim.backends.circuit import CircuitBackend, backend_shots
+from shadowsim.backends.circuit import SamplingBackend, backend_shots
 from shadowsim.backends.program import Barrier, Measure, Operation, Prepare, Program, Reset, Unitary
 from shadowsim.core.hamiltonian import Hamiltonian
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
@@ -315,7 +315,7 @@ def _hybrid_wml(
     shots: int = 10000,
     seed: int | None = None,
     time_index: int = 0,
-    circuit_backend: CircuitBackend | None = None,
+    circuit_backend: SamplingBackend | None = None,
     basis: str | None = None,
 ) -> dict[str, int]:
     """Run one hybrid WML circuit and return raw counts of the system qubits.
@@ -343,7 +343,9 @@ def _hybrid_wml(
         time_index=time_index,
         basis=basis,
     )
-    counts_backend = circuit_backend if circuit_backend is not None else _default_circuit_backend()
+    counts_backend = (
+        circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
+    )
     return counts_backend.run_counts(circuit, shots=shots, seed=_sequence_seed(seed, time_index))
 
 
@@ -393,7 +395,7 @@ class HybridWMLSimulator(ProductFormulaSimulator):
         seed: int | None = None,
         progress: ProgressCallback | None = None,
         workers: int = 1,
-        circuit_backend: CircuitBackend | None = None,
+        circuit_backend: SamplingBackend | None = None,
         basis: str | None = None,
     ) -> None:
         """Initialize a hybrid WML simulator for the given model.
@@ -447,7 +449,7 @@ class HybridWMLSimulator(ProductFormulaSimulator):
                 "shots": backend_shots(self.circuit_backend),
                 "seed": self.seed,
                 "time_index": index,
-                "circuit_backend": self.circuit_backend,
+                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
                 "basis": self.basis,
             },
         )

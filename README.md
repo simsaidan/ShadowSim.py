@@ -156,7 +156,7 @@ backend.z_expectations(program, [0], shots=1, seed=None)  # [cos(0.4)]
 backend.x_expectations(program, [0], shots=1, seed=None)  # [0.0]
 ```
 
-`RX(0.4)` applied to `|0⟩` stays in the YZ plane, so ⟨X⟩ is 0. `run_counts` raises `NotImplementedError`. `TrotterizationSimulator` and the [simulation builder](#simulation-builder) can run a closed Trotter program on this backend: product states are prepared with single-qubit gates, the program is translated to Qiskit and transpiled into gates the reader accepts, and every qubit returns the expectation of its `basis` letter. It returns Pauli expectations and has no shot counts (see [Measurements](#measurements)). Split JMatrix and Hybrid WML sample an ancilla and stay on Aer.
+`RX(0.4)` applied to `|0⟩` stays in the YZ plane, so ⟨X⟩ is 0. This backend has no `run_counts` method. `TrotterizationSimulator` and the [simulation builder](#simulation-builder) can run a closed Trotter program on this backend: product states are prepared with single-qubit gates, the program is translated to Qiskit and transpiled into gates the reader accepts, and every qubit returns the expectation of its `basis` letter. It returns Pauli expectations and has no shot counts (see [Measurements](#measurements)). Split JMatrix and Hybrid WML sample an ancilla and stay on Aer.
 
 ### Simulation results
 
@@ -255,7 +255,10 @@ The following simulators are supported by the package:
 
 The circuit simulators hand each time point's program to a circuit backend, passed
 as `circuit_backend=`. QuTiP integrates the master equation itself and takes no
-backend. The following backends are supported:
+backend. A backend implements the jobs it supports: `SamplingBackend` for
+`run_counts`, `ExpectationBackend` for `z_expectations` and `x_expectations`,
+and `CircuitMetrics` for compiled-circuit counts. `CircuitBackend` is the
+combination of those three. The following backends are supported:
 
 | Backend | Kind | Simulators | Extra |
 | --- | --- | --- | --- |
@@ -327,8 +330,9 @@ backend.x_expectations(program, [0], shots=1, seed=None)  # [0.0]
 statevector evolved by Cirq. It does not need Qiskit. Trotterization reads
 exact ⟨Z⟩ and ⟨X⟩ by default. Pass `shots=` to sample that backend instead.
 `run_counts` still samples the computational basis, and the same `seed` repeats
-those counts. `Reset`, a measurement followed by a gate, and circuit metrics
-are rejected. Split JMatrix and Hybrid WML sample an ancilla with `Reset`, so
+those counts. `Reset` and a measurement followed by a gate are rejected. Circuit
+metric methods are absent, so `resource_metrics` reports `N/A` for depth, width,
+and gate counts. Split JMatrix and Hybrid WML sample an ancilla with `Reset`, so
 they use Aer.
 
 Statevectors agree with `NumpyCircuitBackend` to `1e-8`. One local Hamiltonian
@@ -524,8 +528,9 @@ Wall-clock time, shot budget (when the run samples), and
 circuit metrics are available via `resource_metrics`. Those metrics are the
 depth, qubit width, gate count, T count, and Toffoli count of the final-time
 circuit after the backend transpiles it. Each is `N/A` when the backend cannot
-report it, including QuTiP and Pauli propagation. Error and resource rows are
-exported together by `save_error_metrics` as `{"errors": ..., "resources": ...}`. `save_result_plot` saves a plot per
+report it, including QuTiP, Pauli propagation, NumPy, Qulacs, and Cirq. Error
+and resource rows are exported together by `save_error_metrics` as
+`{"errors": ..., "resources": ...}`. `save_result_plot` saves a plot per
 simulator and an absolute-difference plot vs the reference for each challenger.
 The third figure below shows L∞, MAE, and RMSE from `error_metrics`. Those
 three share a per-time-point scale.

@@ -1,7 +1,7 @@
-"""Shared argument checks and circuit-metric rejections for circuit backends."""
+"""Shared argument checks for circuit backends."""
 
 from collections.abc import Sequence
-from typing import Literal, NoReturn
+from typing import Literal
 
 
 def _require_shots(shots: object) -> int:
@@ -50,74 +50,3 @@ def _qubit_indexes(
             raise ValueError(f"qubit {qubit!r} is outside a {register} of {num_qubits} qubits")
         indexes.append(qubit)
     return tuple(indexes)
-
-
-def _reject_circuit_metric(name: str, program: object) -> NoReturn:
-    """Raise because the backend named ``name`` does not count gates."""
-    del program
-    raise NotImplementedError(f"{name} does not support circuit metrics")
-
-
-class _UnsupportedCircuitMetrics:
-    """Reject requests for transpiled circuit metrics.
-
-    Subclasses set ``name`` and inherit the five metric methods. Each method
-    raises ``NotImplementedError``.
-    """
-
-    name: str
-
-    def depth(self, program: object) -> int:
-        """Reject a request for transpiled circuit depth.
-
-        Args:
-            program: Unused. This backend does not count gates.
-
-        Raises:
-            NotImplementedError: This backend does not support circuit metrics.
-        """
-        _reject_circuit_metric(self.name, program)
-
-    def width(self, program: object) -> int:
-        """Reject a request for transpiled qubit count.
-
-        Args:
-            program: Unused. This backend does not count gates.
-
-        Raises:
-            NotImplementedError: This backend does not support circuit metrics.
-        """
-        _reject_circuit_metric(self.name, program)
-
-    def gate_count(self, program: object) -> int:
-        """Reject a request for a transpiled instruction count.
-
-        Args:
-            program: Unused. This backend does not count gates.
-
-        Raises:
-            NotImplementedError: This backend does not support circuit metrics.
-        """
-        _reject_circuit_metric(self.name, program)
-
-    def t_count(self, program: object) -> int:
-        """Reject a request for a transpiled ``t`` count.
-
-        Args:
-            program: Unused. This backend does not count gates.
-
-        Raises:
-            NotImplementedError: This backend does not support circuit metrics.
-        """
-        _reject_circuit_metric(self.name, program)
-
-    def toffoli_count(self, program: object) -> int:
-        """Reject a request for a transpiled Toffoli count.
-
-        Args:
-            program: Unused. This backend does not count gates.
-
-        Raises:
-            NotImplementedError: This backend does not support circuit metrics.
-        """
-        _reject_circuit_metric(self.name, program)

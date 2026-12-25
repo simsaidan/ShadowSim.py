@@ -2146,6 +2146,9 @@ def test_listed_backends_reads_concrete_classes(monkeypatch: pytest.MonkeyPatch)
     class CircuitBackend(Protocol):
         def run_counts(self) -> None: ...
 
+    class ExpectationBackend(Protocol):
+        def z_expectations(self) -> None: ...
+
     class AerCircuitBackend:
         """Run a circuit on Qiskit Aer and return shot counts."""
 
@@ -2168,6 +2171,15 @@ def test_listed_backends_reads_concrete_classes(monkeypatch: pytest.MonkeyPatch)
         def __init__(self) -> None:
             return None
 
+    class PauliCircuitBackend:
+        """Return Pauli expectations."""
+
+        def __init__(self) -> None:
+            return None
+
+        def z_expectations(self) -> None:
+            return None
+
     class NeededCircuitBackend:
         """Needs one argument."""
 
@@ -2178,7 +2190,15 @@ def test_listed_backends_reads_concrete_classes(monkeypatch: pytest.MonkeyPatch)
             return None
 
     BareCircuitBackend.__doc__ = None
-    for cls in (CircuitBackend, AerCircuitBackend, BareCircuitBackend, NoteCircuitBackend, NeededCircuitBackend):
+    for cls in (
+        CircuitBackend,
+        ExpectationBackend,
+        AerCircuitBackend,
+        BareCircuitBackend,
+        NoteCircuitBackend,
+        PauliCircuitBackend,
+        NeededCircuitBackend,
+    ):
         cls.__module__ = module.__name__
         setattr(module, cls.__name__, cls)
 
@@ -2223,6 +2243,15 @@ def test_listed_backends_reads_concrete_classes(monkeypatch: pytest.MonkeyPatch)
             "detail": "Bare",
             "phrase": "Bare",
             "setup": "circuit_backend = BareCircuitBackend()",
+            "shots": False,
+            "fields": [],
+        },
+        {
+            "id": "pauli",
+            "title": "Pauli",
+            "detail": "Return Pauli expectations.",
+            "phrase": "Pauli",
+            "setup": "circuit_backend = PauliCircuitBackend()",
             "shots": False,
             "fields": [],
         },

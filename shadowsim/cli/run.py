@@ -969,11 +969,19 @@ def _simulator_export(simulator_id: str) -> tuple[str, str, str | None]:
     raise ValueError("unknown simulator")
 
 
+_PROTOCOL_BACKENDS = frozenset({"CircuitBackend", "ExpectationBackend", "SamplingBackend"})
+
+
+def _is_concrete_backend_export(class_name: str) -> bool:
+    """Return whether ``class_name`` is a concrete circuit backend export."""
+    return class_name.endswith("Backend") and class_name not in _PROTOCOL_BACKENDS
+
+
 def _backend_ids() -> set[str]:
     """Return catalog ids for exported backend classes, without importing them."""
     ids: set[str] = set()
     for class_name in _BACKEND_EXPORTS:
-        if not class_name.endswith("Backend") or class_name == "CircuitBackend":
+        if not _is_concrete_backend_export(class_name):
             continue
         title = class_name.removesuffix("CircuitBackend").removesuffix("Backend")
         ids.add(title.lower())
@@ -1013,7 +1021,7 @@ def _backend_has_shot_budget(backend_id: str) -> bool:
 def _backend_import_failed(backend_id: str) -> bool:
     """Return whether the export named ``backend_id`` cannot be imported."""
     for class_name, (module_name, extra) in _BACKEND_EXPORTS.items():
-        if not class_name.endswith("Backend") or class_name == "CircuitBackend":
+        if not _is_concrete_backend_export(class_name):
             continue
         title = class_name.removesuffix("CircuitBackend").removesuffix("Backend")
         if title.lower() != backend_id:
@@ -1038,7 +1046,7 @@ def _backend_record(backend_id: str) -> ListedBackend:
         if record["id"] == backend_id:
             return record
     for class_name, (module_name, extra) in _BACKEND_EXPORTS.items():
-        if not class_name.endswith("Backend") or class_name == "CircuitBackend":
+        if not _is_concrete_backend_export(class_name):
             continue
         title = class_name.removesuffix("CircuitBackend").removesuffix("Backend")
         if title.lower() == backend_id:

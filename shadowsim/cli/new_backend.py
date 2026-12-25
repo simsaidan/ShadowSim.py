@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Literal
 
 _PASCAL_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
-_RESERVED = frozenset({"Backend", "Circuit", "CircuitBackend"})
+_RESERVED = frozenset(
+    {"Backend", "Circuit", "CircuitBackend", "CircuitMetrics", "ExpectationBackend", "SamplingBackend"}
+)
 _EXPORTS_START_RE = re.compile(r"^_EXPORTS\b[^\n]*=\s*\{", re.MULTILINE)
 _EXPORT_ENTRY_RE = re.compile(
     r"^(?P<indent>[ \t]*)"
@@ -81,6 +83,8 @@ def normalize_base_name(raw: str) -> str:
         raise ScaffoldError("Name must be PascalCase with no underscores or hyphens")
     if not _PASCAL_RE.fullmatch(name):
         raise ScaffoldError("Name must be PascalCase (start with an uppercase letter; letters and digits only)")
+    if name in _RESERVED:
+        raise ScaffoldError(f"Name {name!r} is reserved")
     if name.endswith("CircuitBackend") and name != "CircuitBackend":
         name = name[: -len("CircuitBackend")]
     elif name.endswith("Backend") and name != "Backend":
@@ -275,12 +279,11 @@ def _render_expectation_stub(names: BackendNames) -> str:
 
 from collections.abc import Sequence
 
-from shadowsim.backends._arguments import _UnsupportedCircuitMetrics
 from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
-class {names.class_name}(_UnsupportedCircuitMetrics):
+class {names.class_name}:
     """Run a program with {names.base_name}.
 
     TODO: replace this docstring with a real description of the backend.
@@ -306,12 +309,12 @@ def _render_sampling_stub(names: BackendNames) -> str:
 
 from collections.abc import Sequence
 
-from shadowsim.backends._arguments import _require_shots, _UnsupportedCircuitMetrics
+from shadowsim.backends._arguments import _require_shots
 from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.program import Program
 
 
-class {names.class_name}(_UnsupportedCircuitMetrics):
+class {names.class_name}:
     """Run a program with {names.base_name} and return shot counts.
 
     TODO: replace this docstring with a real description of the backend.

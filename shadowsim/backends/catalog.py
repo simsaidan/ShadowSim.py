@@ -43,7 +43,7 @@ def listed_backends() -> list[ListedBackend]:
     """Return the concrete circuit backends in export order.
 
     Each exported backend module is imported on its own. A missing extra skips
-    that module. ``CircuitBackend`` is a protocol, so it is omitted. Each
+    that module. Protocol classes are omitted. Each
     record uses the class name and the first line of its docstring. Required
     constructor arguments appear in ``setup``. A constructor ``shots`` parameter
     is written as ``{shots}`` so the page can fill the shot budget. That flag is
@@ -90,7 +90,9 @@ def _describe_backends(module: ModuleType) -> list[ListedBackend]:
     for value in vars(module).values():
         if not isinstance(value, type) or value.__module__ != module.__name__:
             continue
-        if getattr(value, "_is_protocol", False) or not callable(getattr(value, "run_counts", None)):
+        if getattr(value, "_is_protocol", False):
+            continue
+        if not callable(getattr(value, "run_counts", None)) and not callable(getattr(value, "z_expectations", None)):
             continue
         title = value.__name__.removesuffix("CircuitBackend").removesuffix("Backend")
         document = inspect.getdoc(value)

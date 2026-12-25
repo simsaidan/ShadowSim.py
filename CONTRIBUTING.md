@@ -120,14 +120,15 @@ uv run --all-extras new-backend --name Aer --kind sampling
 
 Omit `--name` or `--kind` to be prompted. The name must be **PascalCase** (no
 spaces). A trailing `CircuitBackend` or `Backend` is stripped, so `Cirq` and
-`CirqCircuitBackend` both become `CirqCircuitBackend`. `Backend`, `Circuit`, and
-`CircuitBackend` are reserved. Names that already exist are refused.
+`CirqCircuitBackend` both become `CirqCircuitBackend`. `Backend`, `Circuit`,
+`CircuitBackend`, `SamplingBackend`, `ExpectationBackend`, and `CircuitMetrics`
+are reserved. Names that already exist are refused.
 `--kind expectation` writes dual capabilities and no `shots` attribute, the same
 shape as NumPy. `--kind sampling` writes a backend that stores `shots`, the same
 shape as Aer. The command writes:
 
 - `shadowsim/backends/{name}.py` — stub whose `run_counts`, `z_expectations`,
-  and `x_expectations` raise `NotImplementedError`
+  and `x_expectations` raise `NotImplementedError`. Metric methods are omitted.
 - an export in `shadowsim/backends/__init__.py` (`_EXPORTS`, the
   `TYPE_CHECKING` import, and `__all__`)
 - `test/backends/test_{name}_backend.py` — minimal tests that pass until you

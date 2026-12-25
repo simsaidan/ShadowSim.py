@@ -8,7 +8,7 @@ import pytest
 
 from shadowsim import backends
 from shadowsim._optional import import_optional
-from shadowsim.backends import BackendCapabilities
+from shadowsim.backends import BackendCapabilities, CircuitBackend, CircuitMetrics, ExpectationBackend, SamplingBackend
 from shadowsim.backends.circuit import backend_capabilities, backend_samples
 
 
@@ -16,9 +16,18 @@ def test_protocol_import_does_not_load_qiskit() -> None:
     script = """
 import sys
 import shadowsim.backends.circuit as circuit
-from shadowsim.backends import BackendCapabilities, CircuitBackend
+from shadowsim.backends import (
+    BackendCapabilities,
+    CircuitBackend,
+    CircuitMetrics,
+    ExpectationBackend,
+    SamplingBackend,
+)
 assert CircuitBackend is circuit.CircuitBackend
 assert BackendCapabilities is circuit.BackendCapabilities
+assert SamplingBackend is circuit.SamplingBackend
+assert ExpectationBackend is circuit.ExpectationBackend
+assert CircuitMetrics is circuit.CircuitMetrics
 assert "qiskit" not in sys.modules
 """
     result = subprocess.run(
@@ -50,11 +59,21 @@ def test_qiskit_translation_exports_require_qiskit(monkeypatch: pytest.MonkeyPat
 
 def test_backend_capabilities_are_exported() -> None:
     assert BackendCapabilities is backends.BackendCapabilities
+    assert SamplingBackend is backends.SamplingBackend
+    assert ExpectationBackend is backends.ExpectationBackend
+    assert CircuitMetrics is backends.CircuitMetrics
+    assert CircuitBackend is backends.CircuitBackend
     assert "BackendCapabilities" in dir(backends)
+    assert "SamplingBackend" in dir(backends)
+    assert "ExpectationBackend" in dir(backends)
+    assert "CircuitMetrics" in dir(backends)
     capabilities = BackendCapabilities(sampling=True, expectations=True)
     assert capabilities.sampling is True
     assert capabilities.expectations is True
-    assert BackendCapabilities() == BackendCapabilities(sampling=False, expectations=False)
+    assert capabilities.metrics is False
+    assert BackendCapabilities() == BackendCapabilities(sampling=False, expectations=False, metrics=False)
+    counted = BackendCapabilities(sampling=True, expectations=True, metrics=True)
+    assert counted.metrics is True
 
 
 def test_declared_capabilities_are_returned() -> None:
@@ -123,6 +142,16 @@ def test_missing_capabilities_fall_back_to_the_shot_budget() -> None:
     assert backend_samples(sampling) is True
     assert backend_capabilities(expectations) == BackendCapabilities(sampling=False, expectations=True)
     assert backend_samples(expectations) is False
+
+
+def test_split_protocols_are_available_without_qiskit() -> None:
+    assert SamplingBackend.__name__ == "SamplingBackend"
+    assert ExpectationBackend.__name__ == "ExpectationBackend"
+    assert CircuitMetrics.__name__ == "CircuitMetrics"
+    assert CircuitBackend.__name__ == "CircuitBackend"
+    assert SamplingBackend in CircuitBackend.__mro__
+    assert ExpectationBackend in CircuitBackend.__mro__
+    assert CircuitMetrics in CircuitBackend.__mro__
 
 
 def test_capabilities_must_be_a_backend_capabilities() -> None:

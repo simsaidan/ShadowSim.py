@@ -11,7 +11,7 @@ from qiskit import QuantumCircuit, qasm2, transpile
 from qiskit.circuit import CircuitInstruction
 
 from shadowsim._optional import import_optional
-from shadowsim.backends._arguments import _qubit_indexes, _UnsupportedCircuitMetrics
+from shadowsim.backends._arguments import _qubit_indexes
 from shadowsim.backends.circuit import BackendCapabilities, to_qiskit
 from shadowsim.backends.program import Program
 
@@ -50,7 +50,7 @@ _QASM_BASIS = (
 )
 
 
-class PauliPropagationBackend(_UnsupportedCircuitMetrics):
+class PauliPropagationBackend:
     """Propagate one Pauli observable per requested qubit [@rudolph2025pauli].
 
     The program is translated to Qiskit and written as OpenQASM 2 for
@@ -65,7 +65,7 @@ class PauliPropagationBackend(_UnsupportedCircuitMetrics):
         capabilities: Pauli expectations. Shot counts are not available.
     """
 
-    capabilities = BackendCapabilities(sampling=False, expectations=True)
+    capabilities = BackendCapabilities(sampling=False, expectations=True, metrics=False)
 
     def __init__(self, *, max_weight: float = _MAX_WEIGHT, min_abs_coeff: float = _MIN_ABS_COEFF) -> None:
         """Record the PauliPropagation backend name and truncation settings.
@@ -81,20 +81,6 @@ class PauliPropagationBackend(_UnsupportedCircuitMetrics):
         self.name = "pauli_propagation"
         self.max_weight = _nonnegative_real(max_weight, "max_weight", allow_inf=True)
         self.min_abs_coeff = _nonnegative_real(min_abs_coeff, "min_abs_coeff", allow_inf=False)
-
-    def run_counts(self, program: Program, *, shots: int, seed: int | None) -> dict[str, int]:
-        """Reject a request for shot counts.
-
-        Args:
-            program: Unused. PauliPropagation does not sample a program.
-            shots: Unused.
-            seed: Unused.
-
-        Raises:
-            NotImplementedError: PauliPropagation does not support shot counts.
-        """
-        del program, shots, seed
-        raise NotImplementedError("PauliPropagation does not support shot counts")
 
     def z_expectations(
         self,

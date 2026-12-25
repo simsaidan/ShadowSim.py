@@ -38,11 +38,12 @@ class AerCircuitBackend:
         basis_gates: Gate names passed to ``AerSimulator``, or ``None`` for
             Aer's own basis.
         BASIS_GATE_NAMES: Gate names ``basis_gates`` may contain.
-        capabilities: Sampling, with Pauli expectations estimated from counts.
+        capabilities: Sampling, Pauli expectations estimated from counts, and
+            compiled-circuit metrics.
     """
 
     BASIS_GATE_NAMES = _BASIS_GATE_NAMES
-    capabilities = BackendCapabilities(sampling=True, expectations=True)
+    capabilities = BackendCapabilities(sampling=True, expectations=True, metrics=True)
 
     def __init__(self, shots: int = 10000, basis_gates: Sequence[str] | None = None) -> None:
         """Store the shot budget and optional compilation basis.
