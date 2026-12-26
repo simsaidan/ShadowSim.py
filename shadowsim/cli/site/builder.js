@@ -1146,14 +1146,14 @@ function simulatorFieldMessage(entry, field) {
   return checks.simFieldProblem(currentPage(), field, entry.params?.[field.name]);
 }
 
-function simField(params, key, label, seed, errorId, message) {
+function simField(params, key, label, inputmode, errorId, message) {
   return el(
     "label",
     {},
     label,
     el("input", {
       type: "text",
-      inputmode: seed ? "text" : "numeric",
+      inputmode,
       "aria-label": label,
       "aria-invalid": message ? "true" : null,
       "aria-describedby": message ? errorId : null,
@@ -1198,14 +1198,13 @@ function simulatorControl(entry, field) {
       fieldError(errorId, message),
     );
   }
-  return simField(
-    params,
-    field.name,
-    field.label,
-    !Number.isInteger(field.minimum),
-    errorId,
-    message,
-  );
+  return simField(params, field.name, field.label, simulatorInputMode(field), errorId, message);
+}
+
+function simulatorInputMode(field) {
+  if (field.kind === "number") return "decimal";
+  if (field.kind === "text" || !Number.isInteger(field.minimum)) return "text";
+  return "numeric";
 }
 
 function simulatorChip(entry) {

@@ -33,6 +33,7 @@ from shadowsim.cli.run import (
     _backend_record,
     _factory_kwargs,
     _initial_state,
+    _integer_choices,
     _measured_result,
     _measurements,
     _model,
@@ -2749,13 +2750,30 @@ def test_describe_simulator_reads_constructor_fields() -> None:
         def __init__(self, *, order: int = 1) -> None:
             del order
 
-    assert _describe_simulator(PlainOrder)["fields"][0]["choices"] == []
+    assert _describe_simulator(PlainOrder)["fields"] == [
+        {"name": "order", "label": "Order", "kind": "integer", "default": "1"}
+    ]
 
     class FlagOrder:
         def __init__(self, *, order: Literal[True] = True) -> None:
             del order
 
-    assert _describe_simulator(FlagOrder)["fields"][0]["choices"] == []
+    assert _describe_simulator(FlagOrder)["fields"] == []
+
+    class BareOrder:
+        def __init__(self, *, order: int) -> None:
+            del order
+
+    assert _describe_simulator(BareOrder)["fields"] == [
+        {"name": "order", "label": "Order", "kind": "integer", "default": "1"}
+    ]
+
+    class BareDepth:
+        def __init__(self, *, trotter_depth: int) -> None:
+            del trotter_depth
+
+    described_depth = _describe_simulator(BareDepth)["fields"][0]
+    assert described_depth["default"] == "1"
 
     class BasisFirst:
         def __init__(self, basis: str | None = None) -> None:
@@ -2791,6 +2809,268 @@ def test_simulator_arguments_follow_the_constructor_fields() -> None:
         _simulator_arguments(Depth, {"order": 4})
     with pytest.raises(ValueError, match=f"Trotter depth must be from 1 to {_MAX_TROTTER_DEPTH}"):
         _simulator_arguments(Depth, {"trotter_depth": _MAX_TROTTER_DEPTH + 1})
+
+
+def test_describe_simulator_publishes_signature_chips() -> None:
+    class PrecisionSimulator:
+        def __init__(
+            self,
+            hamiltonians: object,
+            *,
+            time_steps: int,
+            precision: float = 0.01,
+            num_samples: int = 1000,
+            sampling_distribution: Literal["uniform", "weighted"] = "uniform",
+            phase_method: str = "qsp",
+            optional_scale: float | None = None,
+            required_text: str,
+            required_choice: Literal["left", "right"],
+            workers: int = 1,
+            verbose: bool = False,
+            shots: int | None = None,
+            progress: object = None,
+            circuit_backend: object = None,
+            basis: str | None = None,
+            mixed: int | str = 1,
+            flag: bool = False,
+            other: object = None,
+        ) -> None:
+            del (
+                hamiltonians,
+                time_steps,
+                precision,
+                num_samples,
+                sampling_distribution,
+                phase_method,
+                optional_scale,
+                required_text,
+                required_choice,
+                workers,
+                verbose,
+                shots,
+                progress,
+                circuit_backend,
+                basis,
+                mixed,
+                flag,
+                other,
+            )
+
+    described = _describe_simulator(PrecisionSimulator)
+    assert [field["name"] for field in described["fields"]] == [
+        "time_steps",
+        "precision",
+        "num_samples",
+        "sampling_distribution",
+        "phase_method",
+        "optional_scale",
+        "required_text",
+        "required_choice",
+    ]
+    precision = next(field for field in described["fields"] if field["name"] == "precision")
+    assert precision == {"name": "precision", "label": "Precision", "kind": "number", "default": "0.01"}
+    samples = next(field for field in described["fields"] if field["name"] == "num_samples")
+    assert samples == {"name": "num_samples", "label": "Num samples", "kind": "integer", "default": "1000"}
+    distribution = next(field for field in described["fields"] if field["name"] == "sampling_distribution")
+    assert distribution == {
+        "name": "sampling_distribution",
+        "label": "Sampling distribution",
+        "kind": "choice",
+        "default": "uniform",
+        "choices": ["uniform", "weighted"],
+    }
+    method = next(field for field in described["fields"] if field["name"] == "phase_method")
+    assert method == {"name": "phase_method", "label": "Phase method", "kind": "text", "default": "qsp"}
+    scale = next(field for field in described["fields"] if field["name"] == "optional_scale")
+    assert scale == {"name": "optional_scale", "label": "Optional scale", "kind": "number", "default": "1"}
+    required_text = next(field for field in described["fields"] if field["name"] == "required_text")
+    assert required_text["default"] == ""
+    required_choice = next(field for field in described["fields"] if field["name"] == "required_choice")
+    assert required_choice["default"] == "left"
+    assert "workers" not in described["setup"]
+    assert "verbose" not in described["setup"]
+    assert "shots" not in described["setup"]
+    assert "progress" not in described["setup"]
+    assert "precision={precision}" in described["setup"]
+
+    class UnionChoice:
+        def __init__(self, *, mode: Union[Literal["a", "b"], None] = None) -> None:
+            del mode
+
+    assert _describe_simulator(UnionChoice)["fields"][0]["choices"] == ["a", "b"]
+
+    class BareLiteral:
+        def __init__(self, *, mode: Literal[()] = ()) -> None:  # type: ignore[valid-type]
+            del mode
+
+    assert _describe_simulator(BareLiteral)["fields"] == []
+
+    class OddDefault:
+        def __init__(self, *, scale: float = True) -> None:  # type: ignore[assignment]
+            del scale
+
+    assert _describe_simulator(OddDefault)["fields"][0]["default"] == "1"
+
+    class ObjectDefault:
+        def __init__(self, *, label: str = object()) -> None:  # type: ignore[assignment]
+            del label
+
+    assert _describe_simulator(ObjectDefault)["fields"][0]["default"] == ""
+
+
+def test_simulator_arguments_parse_number_text_and_string_choices() -> None:
+    class Precision:
+        def __init__(
+            self,
+            *,
+            precision: float = 0.01,
+            sampling_distribution: Literal["uniform", "weighted"] = "uniform",
+            phase_method: str = "qsp",
+        ) -> None:
+            del precision, sampling_distribution, phase_method
+
+    assert _simulator_arguments(Precision, {}) == {
+        "precision": 0.01,
+        "sampling_distribution": "uniform",
+        "phase_method": "qsp",
+    }
+    assert _simulator_arguments(
+        Precision,
+        {"precision": "0.001", "sampling_distribution": "weighted", "phase_method": "qsvt"},
+    ) == {"precision": 0.001, "sampling_distribution": "weighted", "phase_method": "qsvt"}
+    assert _simulator_arguments(Precision, {"precision": 2}) == {
+        "precision": 2.0,
+        "sampling_distribution": "uniform",
+        "phase_method": "qsp",
+    }
+    with pytest.raises(ValueError, match="precision must be a finite number"):
+        _simulator_arguments(Precision, {"precision": "nope"})
+    with pytest.raises(ValueError, match="precision must be a finite number"):
+        _simulator_arguments(Precision, {"precision": True})
+    with pytest.raises(ValueError, match="precision must be a finite number"):
+        _simulator_arguments(Precision, {"precision": ""})
+    with pytest.raises(ValueError, match="precision must be a finite number"):
+        _simulator_arguments(Precision, {"precision": float("inf")})
+    with pytest.raises(ValueError, match="precision must be a finite number"):
+        _simulator_arguments(Precision, {"precision": None})
+    with pytest.raises(ValueError, match="sampling distribution must be uniform or weighted"):
+        _simulator_arguments(Precision, {"sampling_distribution": "other"})
+    with pytest.raises(ValueError, match="sampling distribution must be uniform or weighted"):
+        _simulator_arguments(Precision, {"sampling_distribution": 1})
+    with pytest.raises(ValueError, match="phase method must be a string"):
+        _simulator_arguments(Precision, {"phase_method": 3})
+
+    class PaddedChoice:
+        def __init__(self, *, mode: Literal["01", "02"] = "01") -> None:
+            del mode
+
+    assert _integer_choices([]) is True
+    assert _integer_choices(["01", "02"]) is False
+    assert _simulator_arguments(PaddedChoice, {"mode": "02"}) == {"mode": "02"}
+
+
+def test_an_exported_simulator_takes_signature_chips(monkeypatch: pytest.MonkeyPatch) -> None:
+    class PrecisionSimulator:
+        """A circuit simulator whose accuracy knob is a precision."""
+
+        def __init__(
+            self,
+            hamiltonians: object,
+            lindblads: object,
+            state: object,
+            *,
+            num_qubits: int,
+            total_time: float,
+            time_steps: int,
+            precision: float = 0.01,
+            sampling_distribution: Literal["uniform", "weighted"] = "uniform",
+            phase_method: str = "qsp",
+            circuit_backend: object = None,
+        ) -> None:
+            del hamiltonians, lindblads, state, num_qubits, total_time, circuit_backend
+            self.time_steps = time_steps
+            self.precision = precision
+            self.sampling_distribution = sampling_distribution
+            self.phase_method = phase_method
+
+    module = types.ModuleType("custom.precision")
+    module.PrecisionSimulator = PrecisionSimulator  # type: ignore[attr-defined]
+    from shadowsim import simulators
+
+    monkeypatch.setitem(simulators._EXPORTS, "PrecisionSimulator", ("custom.precision", None))
+    monkeypatch.setitem(sys.modules, "custom.precision", module)
+    selection = _selection(simulator="precision", backend="numpy", time_steps=2)
+    arguments = selection["simulators"][0]["arguments"]  # type: ignore[index]
+    assert isinstance(arguments, dict)
+    arguments.update({"precision": "0.001", "sampling_distribution": "weighted", "phase_method": "qsvt"})
+    simulator = build_simulator(selection)
+    assert isinstance(simulator, PrecisionSimulator)
+    assert simulator.precision == 0.001
+    assert simulator.sampling_distribution == "weighted"
+    assert simulator.phase_method == "qsvt"
+
+
+def test_an_exported_observables_simulator_takes_signature_chips(monkeypatch: pytest.MonkeyPatch) -> None:
+    class KnobSimulator:
+        """An observables simulator with one extra chip."""
+
+        def __init__(
+            self,
+            hamiltonians: object,
+            lindblads: object,
+            state: object,
+            observables: object,
+            *,
+            num_qubits: int,
+            total_time: float,
+            time_steps: int,
+            precision: float = 0.5,
+        ) -> None:
+            del hamiltonians, lindblads, state, observables, num_qubits, total_time
+            self.time_steps = time_steps
+            self.precision = precision
+
+    module = types.ModuleType("custom.knob")
+    module.KnobSimulator = KnobSimulator  # type: ignore[attr-defined]
+    from shadowsim import simulators
+
+    monkeypatch.setitem(simulators._EXPORTS, "KnobSimulator", ("custom.knob", None))
+    monkeypatch.setitem(sys.modules, "custom.knob", module)
+    selection = _selection(simulator="knob", backend=None, time_steps=3)
+    arguments = selection["simulators"][0]["arguments"]  # type: ignore[index]
+    assert isinstance(arguments, dict)
+    arguments["precision"] = "0.25"
+    simulator = build_simulator(selection)
+    assert isinstance(simulator, KnobSimulator)
+    assert simulator.time_steps == 3
+    assert simulator.precision == 0.25
+
+
+def test_an_observables_simulator_rejects_non_integer_time_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FloatGridSimulator:
+        """An observables simulator whose time grid is a real number."""
+
+        def __init__(
+            self,
+            hamiltonians: object,
+            lindblads: object,
+            state: object,
+            observables: object,
+            *,
+            num_qubits: int,
+            total_time: float,
+            time_steps: float = 3.0,
+        ) -> None:
+            del hamiltonians, lindblads, state, observables, num_qubits, total_time, time_steps
+
+    module = types.ModuleType("custom.floatgrid")
+    module.FloatGridSimulator = FloatGridSimulator  # type: ignore[attr-defined]
+    from shadowsim import simulators
+
+    monkeypatch.setitem(simulators._EXPORTS, "FloatGridSimulator", ("custom.floatgrid", None))
+    monkeypatch.setitem(sys.modules, "custom.floatgrid", module)
+    with pytest.raises(ValueError, match="time steps must be a positive integer"):
+        build_simulator(_selection(simulator="floatgrid", backend=None))
 
 
 def test_listed_simulators_fail_when_none_import(monkeypatch: pytest.MonkeyPatch) -> None:

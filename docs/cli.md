@@ -60,7 +60,7 @@ Useful shared flags:
 | `--format text\|json` | Stdout summary or full payload |
 | `--print-document` | Print the v1 document as JSON and exit |
 
-Simulator and backend chip fields from the catalogs are exposed as flags (`--time-steps`, `--num-steps`, `--shots`, …).
+Simulator and backend chip fields from the catalogs are exposed as flags (`--time-steps`, `--num-steps`, `--shots`, …). Simulator flags come from each constructor’s catalog fields.
 
 ### `compare`
 

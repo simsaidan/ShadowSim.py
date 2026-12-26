@@ -76,6 +76,63 @@ test("qutip without a backend is ready", () => {
   assert.equal(checks.runAllowed(page), true);
 });
 
+test("number and text simulator chips are validated and previewed", () => {
+  const page = circuitPage();
+  const block = page.blocks.simulator[0];
+  block.fields = [
+    ...circuitFields(),
+    { name: "precision", label: "Precision", kind: "number", default: "0.01" },
+    { name: "phase_method", label: "Phase method", kind: "text", default: "qsp" },
+    {
+      name: "sampling_distribution",
+      label: "Sampling distribution",
+      kind: "choice",
+      default: "uniform",
+      choices: ["uniform", "weighted"],
+    },
+  ];
+  block.setup =
+    "{name} = PrecisionSimulator(\n" +
+    "    {hamiltonians},\n" +
+    "    {lindblads},\n" +
+    "    state,\n" +
+    "    num_qubits={qubits},\n" +
+    "    total_time={total},\n" +
+    "    time_steps={time_steps},\n" +
+    "    precision={precision},\n" +
+    "    phase_method={phase_method},\n" +
+    "    sampling_distribution={sampling_distribution},\n" +
+    "    circuit_backend={backend},\n" +
+    ")";
+  const entry = page.placedSims[0];
+  entry.params.precision = "0.01";
+  entry.params.phase_method = "qsp";
+  entry.params.sampling_distribution = "uniform";
+  assert.equal(checks.simParamsReady(page), true);
+  const preview = checks.previewText(page);
+  includes(preview, "precision=0.01");
+  includes(preview, 'phase_method="qsp"');
+  includes(preview, 'sampling_distribution="uniform"');
+  entry.params.precision = "nope";
+  assert.equal(checks.simParamsReady(page), false);
+  assert.equal(
+    checks.simFieldProblem(page, block.fields.at(-3), "nope"),
+    "Enter a real number for Precision",
+  );
+  entry.params.precision = "0.01";
+  entry.params.phase_method = "  ";
+  assert.equal(
+    checks.simFieldProblem(page, block.fields.at(-2), "  "),
+    "Enter a value for Phase method",
+  );
+  entry.params.phase_method = "qsp";
+  entry.params.sampling_distribution = "other";
+  assert.equal(
+    checks.simFieldProblem(page, block.fields.at(-1), "other"),
+    "Choose a value for Sampling distribution",
+  );
+});
+
 test("hybrid wml omits trotter controls", () => {
   const page = circuitPage();
   const block = page.blocks.simulator[0];

@@ -2,30 +2,30 @@
 
 import importlib
 import inspect
+import types
 from dataclasses import dataclass
-from typing import Literal, NotRequired, TypedDict, get_args, get_origin
+from typing import Literal, NotRequired, TypedDict, Union, get_args, get_origin
 
 from shadowsim import simulators
 from shadowsim._optional import import_optional
 from shadowsim.simulators.simulator import Simulator
 
-# Chip parameters, in no particular order. A constructor that does not take one
-# does not publish it. ``time_steps`` uses ``observables_default`` when the
-# constructor records observables. ``use_constructor_default`` keeps an integer
-# default from the signature; the others use the page budget below.
+# Page budgets for names the builder already caps. A new chip does not need an
+# entry here: its kind, default, and label come from the constructor.
 _TIME_STEPS = "time_steps"
 _NUM_STEPS = "num_steps"
 _TROTTER_DEPTH = "trotter_depth"
 _ORDER = "order"
 _SEED = "seed"
 
+_ChipKind = Literal["integer", "choice", "number", "text"]
+
 
 @dataclass(frozen=True)
-class _ChipField:
-    """How one constructor parameter appears on the simulator card."""
+class _PagePolicy:
+    """Page label, default, and bounds for one already-capped chip name."""
 
     label: str
-    kind: Literal["integer", "choice"]
     default: str
     minimum: int | None = None
     maximum: int | None = None
@@ -33,12 +33,12 @@ class _ChipField:
     use_constructor_default: bool = False
 
 
-_CHIP_FIELDS: dict[str, _ChipField] = {
-    _TIME_STEPS: _ChipField("Time steps", "integer", "11", minimum=1, maximum=500, observables_default="101"),
-    _NUM_STEPS: _ChipField("Product steps", "integer", "4", minimum=1, maximum=100),
-    _TROTTER_DEPTH: _ChipField("Trotter depth", "integer", "1", minimum=1, maximum=100, use_constructor_default=True),
-    _ORDER: _ChipField("Order", "choice", "1", use_constructor_default=True),
-    _SEED: _ChipField("Seed", "integer", "0"),
+_PAGE_POLICY: dict[str, _PagePolicy] = {
+    _TIME_STEPS: _PagePolicy("Time steps", "11", minimum=1, maximum=500, observables_default="101"),
+    _NUM_STEPS: _PagePolicy("Product steps", "4", minimum=1, maximum=100),
+    _TROTTER_DEPTH: _PagePolicy("Trotter depth", "1", minimum=1, maximum=100, use_constructor_default=True),
+    _ORDER: _PagePolicy("Order", "1", use_constructor_default=True),
+    _SEED: _PagePolicy("Seed", "0"),
 }
 
 # Constructor parameters the page fills. ``basis`` is glued onto the previous
@@ -53,6 +53,10 @@ _STRUCTURAL: dict[str, str] = {
     "circuit_backend": "circuit_backend={backend}",
 }
 
+# Constructor knobs the page does not edit. Backend ``shots`` is the shot
+# budget. ``basis`` is filled from the measurement.
+_HIDDEN = frozenset({"workers", "verbose", "progress", "shots", "basis"})
+
 
 class ListedSimulatorField(TypedDict):
     """One constructor setting the builder page can edit.
@@ -64,7 +68,7 @@ class ListedSimulatorField(TypedDict):
 
     name: str
     label: str
-    kind: Literal["integer", "choice"]
+    kind: _ChipKind
     default: str
     choices: NotRequired[list[str]]
     minimum: NotRequired[int]
@@ -98,20 +102,22 @@ def listed_simulators() -> list[ListedSimulator]:
     name with ``Simulator`` removed.
 
     ``fields`` lists the chip parameters that constructor takes, in signature
-    order. The names are ``time_steps``, ``num_steps``, ``trotter_depth``,
-    ``order``, and ``seed``. A parameter the constructor does not take is
-    absent. ``time_steps`` defaults to 101 when the constructor records
-    observables and 11 otherwise. ``num_steps`` defaults to 4 and ``seed`` to
-    0. ``trotter_depth`` and ``order`` use the constructor default. A bounded
-    integer carries ``minimum`` and ``maximum``. ``order`` is a choice taken
-    from its ``Literal`` annotation.
+    order. Structural arguments the page fills are omitted, as are ``workers``,
+    ``verbose``, ``progress``, ``shots``, and ``basis``. Remaining parameters
+    become chips when the annotation is ``int``, ``float``, ``str``, one of
+    those with ``None``, or a ``Literal`` of ints or strings. ``time_steps``
+    defaults to 101 when the constructor records observables and 11 otherwise.
+    ``num_steps`` defaults to 4 and ``seed`` to 0. ``trotter_depth`` and
+    ``order`` use the constructor default. A bounded integer carries
+    ``minimum`` and ``maximum``. Any other chip uses the constructor default,
+    or a type default when that parameter is required.
 
     ``setup`` names the class and walks the constructor. The page's values stay
     as placeholders: ``{name}``, ``{hamiltonians}``, ``{lindblads}``, ``state``,
     ``e_ops``, ``{qubits}``, ``{total}``, and ``{backend}``. ``{basis}`` is
     glued to the argument before ``basis``. Each chip parameter is written
-    ``{name}``. An optional parameter that is not a chip is omitted. A required
-    parameter the page does not fill is left as its name.
+    ``name={name}``. An optional parameter that is not a chip is omitted. A
+    required parameter the page does not fill is left as its name.
 
     Returns:
         Simulators the builder page can offer.
@@ -140,10 +146,10 @@ def _chip_default(name: str, *, observables: bool = False) -> str:
     """Return the page default for the chip parameter ``name``.
 
     Args:
-        name: A key of :data:`_CHIP_FIELDS`.
+        name: A key of :data:`_PAGE_POLICY`.
         observables: Use the observables default when that parameter has one.
     """
-    spec = _CHIP_FIELDS[name]
+    spec = _PAGE_POLICY[name]
     if observables and spec.observables_default is not None:
         return spec.observables_default
     return spec.default
@@ -153,12 +159,12 @@ def _chip_maximum(name: str) -> int:
     """Return the inclusive upper bound for the chip parameter ``name``.
 
     Args:
-        name: A key of :data:`_CHIP_FIELDS` whose spec sets ``maximum``.
+        name: A key of :data:`_PAGE_POLICY` whose spec sets ``maximum``.
 
     Raises:
         KeyError: ``name`` is not a bounded chip parameter.
     """
-    maximum = _CHIP_FIELDS[name].maximum
+    maximum = _PAGE_POLICY[name].maximum
     if maximum is None:
         raise KeyError(name)
     return maximum
@@ -206,48 +212,123 @@ def _simulator_fields(parameters: list[inspect.Parameter], observables: bool) ->
     """Return chip fields for the constructor parameters the page can edit."""
     listed: list[ListedSimulatorField] = []
     for parameter in parameters:
-        spec = _CHIP_FIELDS.get(parameter.name)
-        if spec is None:
-            continue
-        listed.append(_simulator_field(parameter, spec, observables))
+        field = _simulator_field(parameter, observables)
+        if field is not None:
+            listed.append(field)
     return listed
 
 
-def _simulator_field(parameter: inspect.Parameter, spec: _ChipField, observables: bool) -> ListedSimulatorField:
-    """Describe one chip parameter."""
-    default = _field_default(parameter, spec, observables)
-    if spec.kind == "choice":
+def _simulator_field(parameter: inspect.Parameter, observables: bool) -> ListedSimulatorField | None:
+    """Describe one chip parameter, or ``None`` when the page does not edit it."""
+    if parameter.name in _STRUCTURAL or parameter.name in _HIDDEN:
+        return None
+    kind = _chip_kind(parameter.annotation)
+    if kind is None:
+        return None
+    policy = _PAGE_POLICY.get(parameter.name)
+    default = _field_default(parameter, kind, policy, observables)
+    label = policy.label if policy is not None else _chip_label(parameter.name)
+    if kind == "choice":
         return {
             "name": parameter.name,
-            "label": spec.label,
+            "label": label,
             "kind": "choice",
             "default": default,
             "choices": _literal_choices(parameter.annotation) or [],
         }
     listed: ListedSimulatorField = {
         "name": parameter.name,
-        "label": spec.label,
-        "kind": "integer",
+        "label": label,
+        "kind": kind,
         "default": default,
     }
-    if spec.minimum is not None:
-        listed["minimum"] = spec.minimum
-    if spec.maximum is not None:
-        listed["maximum"] = spec.maximum
+    if kind == "integer" and policy is not None:
+        if policy.minimum is not None:
+            listed["minimum"] = policy.minimum
+        if policy.maximum is not None:
+            listed["maximum"] = policy.maximum
     return listed
 
 
-def _field_default(parameter: inspect.Parameter, spec: _ChipField, observables: bool) -> str:
+def _is_chip_parameter(parameter: inspect.Parameter) -> bool:
+    """Return whether ``parameter`` is a chip the page can edit."""
+    if parameter.name in _STRUCTURAL or parameter.name in _HIDDEN:
+        return False
+    return _chip_kind(parameter.annotation) is not None
+
+
+def _chip_kind(annotation: object) -> _ChipKind | None:
+    """Return the chip kind for ``annotation``, or ``None`` when it is unsupported."""
+    annotation = _unwrap_optional(annotation)
+    if _literal_choices(annotation) is not None:
+        return "choice"
+    if annotation is int:
+        return "integer"
+    if annotation is float:
+        return "number"
+    if annotation is str:
+        return "text"
+    return None
+
+
+def _unwrap_optional(annotation: object) -> object:
+    """Return ``annotation`` without a surrounding ``None`` union."""
+    origin = get_origin(annotation)
+    if origin not in (Union, types.UnionType):
+        return annotation
+    args = [item for item in get_args(annotation) if item is not type(None)]
+    if len(args) == 1:
+        return args[0]
+    return annotation
+
+
+def _chip_label(name: str) -> str:
+    """Return the card label for chip parameter ``name``."""
+    return name.replace("_", " ").capitalize()
+
+
+def _field_default(
+    parameter: inspect.Parameter,
+    kind: _ChipKind,
+    policy: _PagePolicy | None,
+    observables: bool,
+) -> str:
     """Return the chip text for ``parameter``."""
-    if observables and spec.observables_default is not None:
-        return spec.observables_default
-    if spec.use_constructor_default and isinstance(parameter.default, int) and not isinstance(parameter.default, bool):
-        return str(parameter.default)
-    return spec.default
+    if policy is not None:
+        if observables and policy.observables_default is not None:
+            return policy.observables_default
+        if policy.use_constructor_default:
+            text = _constructor_default_text(parameter.default)
+            if text:
+                return text
+        return policy.default
+    text = _constructor_default_text(parameter.default)
+    if text:
+        return text
+    if kind == "choice":
+        choices = _literal_choices(parameter.annotation) or []
+        return choices[0] if choices else ""
+    if kind == "text":
+        return ""
+    return "1"
+
+
+def _constructor_default_text(value: object) -> str:
+    """Return chip text for a constructor default, or an empty string."""
+    if value is inspect.Parameter.empty or value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, float):
+        return format(value, ".16g")
+    if isinstance(value, int):
+        return str(value)
+    return ""
 
 
 def _literal_choices(annotation: object) -> list[str] | None:
     """Return string members of a ``Literal`` annotation."""
+    annotation = _unwrap_optional(annotation)
     if get_origin(annotation) is not Literal:
         return None
     choices: list[str] = []
@@ -273,7 +354,7 @@ def _simulator_setup(cls: type, parameters: list[inspect.Parameter]) -> str:
         if structural is not None:
             arguments.append(structural)
             continue
-        if name in _CHIP_FIELDS:
+        if _is_chip_parameter(parameter):
             arguments.append(f"{name}={{{name}}}")
             continue
         if parameter.default is inspect.Parameter.empty:
