@@ -559,6 +559,73 @@ def test_save_resource_metrics_writes_runtime_and_shots(tmp_path: Path) -> None:
     }
 
 
+def test_save_resource_metrics_reads_recorded_shot_jobs(tmp_path: Path) -> None:
+    class Recorded:
+        id = "trotterization_simulator"
+        tlist = [0.0, 0.5]
+        circuit_backend = type("Backend", (), {"shots": 4})()
+        last_result = SimulationResult(
+            times=np.array([0.0, 0.5]),
+            observables=[],
+            metadata={"shots_per_job": 4, "num_jobs": 6, "total_shots": 24},
+        )
+
+    record = json.loads(save_resource_metrics(Recorded(), 1.5, path=tmp_path / "metrics.json").read_text())
+    shots = record["resources"][0]
+    assert shots["shots_per_job"] == 4
+    assert shots["num_jobs"] == 6
+    assert shots["total_shots"] == 24
+
+
+def test_save_resource_metrics_omits_shots_when_the_result_did_not_sample(tmp_path: Path) -> None:
+    class Recorded:
+        id = "trotterization_simulator"
+        tlist = [0.0, 0.5]
+        shots = 4
+        last_result = SimulationResult(
+            times=np.array([0.0, 0.5]),
+            observables=[],
+            metadata={"observable_kind": "qubit_expectations"},
+        )
+
+    record = json.loads(save_resource_metrics(Recorded(), 1.5, path=tmp_path / "metrics.json").read_text())
+    shots = record["resources"][0]
+    assert shots["shots_per_job"] is None
+    assert shots["num_jobs"] is None
+    assert shots["total_shots"] is None
+
+
+def test_save_resource_metrics_ignores_invalid_recorded_shot_jobs(tmp_path: Path) -> None:
+    class Recorded:
+        id = "trotterization_simulator"
+        tlist = [0.0]
+        last_result = SimulationResult(
+            times=np.array([0.0]),
+            observables=[],
+            metadata={"shots_per_job": 4, "num_jobs": True, "total_shots": 4},
+        )
+
+    record = json.loads(save_resource_metrics(Recorded(), None, path=tmp_path / "metrics.json").read_text())
+    shots = record["resources"][0]
+    assert shots["shots_per_job"] is None
+    assert shots["num_jobs"] is None
+    assert shots["total_shots"] is None
+
+
+def test_save_resource_metrics_ignores_a_result_without_metadata(tmp_path: Path) -> None:
+    class Recorded:
+        id = "trotterization_simulator"
+        tlist = [0.0]
+        shots = 4
+        last_result = type("Result", (), {"metadata": None})()
+
+    record = json.loads(save_resource_metrics(Recorded(), None, path=tmp_path / "metrics.json").read_text())
+    shots = record["resources"][0]
+    assert shots["shots_per_job"] is None
+    assert shots["num_jobs"] is None
+    assert shots["total_shots"] is None
+
+
 def test_save_resource_metrics_records_circuit_metrics(tmp_path: Path) -> None:
     class Counting:
         shots = 4

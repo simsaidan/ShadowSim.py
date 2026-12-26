@@ -7,6 +7,7 @@ import pytest
 from shadowsim.benchmarking import Benchmark
 from shadowsim.benchmarking.benchmark import _chart_title
 from shadowsim.core import Hamiltonian, State
+from shadowsim.simulators.result import SimulationResult
 from shadowsim.simulators.simulator import Simulator
 
 Z = np.array([[1, 0], [0, -1]], dtype=np.complex128)
@@ -401,6 +402,24 @@ def test_resource_metrics_reads_shots_from_the_circuit_backend():
     assert resources[0]["shots_per_job"] == 4
     assert resources[0]["num_jobs"] == 3
     assert resources[0]["total_shots"] == 12
+    assert resources[1]["shots_per_job"] is None
+
+
+def test_resource_metrics_reads_recorded_shot_jobs():
+    sampled = StubSimulator(id="a", time_steps=3)
+    sampled.circuit_backend = type("Backend", (), {"shots": 4})()
+    sampled.last_result = SimulationResult(
+        times=sampled.tlist,
+        observables=[],
+        metadata={"shots_per_job": 4, "num_jobs": 6, "total_shots": 24},
+    )
+    benchmark = Benchmark(sampled, StubSimulator(id="b", time_steps=3))
+    benchmark.run()
+
+    resources = benchmark.resource_metrics()
+    assert resources[0]["shots_per_job"] == 4
+    assert resources[0]["num_jobs"] == 6
+    assert resources[0]["total_shots"] == 24
     assert resources[1]["shots_per_job"] is None
 
 

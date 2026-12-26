@@ -315,23 +315,52 @@ def _circuit_metric_fields(simulator: object) -> dict[str, int | str]:
     return dict(zip(_CIRCUIT_METRIC_NAMES, counted, strict=True))
 
 
+def _int_metric(value: object) -> int | None:
+    """Return ``value`` when it is an ``int`` other than ``bool``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _shot_fields(simulator: object) -> dict[str, int | None]:
+    """Return shot totals for ``simulator``.
+
+    After a run, ``last_result`` supplies the jobs that finished. A result
+    without those fields reports ``None``. With no result, ``num_jobs`` is
+    ``len(tlist)`` and ``total_shots`` is ``shots_per_job * num_jobs``.
+    """
+    empty: dict[str, int | None] = {"shots_per_job": None, "num_jobs": None, "total_shots": None}
+    result = getattr(simulator, "last_result", None)
+    if result is not None:
+        metadata = getattr(result, "metadata", None)
+        if isinstance(metadata, dict):
+            num_jobs = _int_metric(metadata.get("num_jobs"))
+            total_shots = _int_metric(metadata.get("total_shots"))
+            if num_jobs is not None and total_shots is not None:
+                return {
+                    "shots_per_job": _int_metric(metadata.get("shots_per_job")),
+                    "num_jobs": num_jobs,
+                    "total_shots": total_shots,
+                }
+        return empty
+    backend = getattr(simulator, "circuit_backend", None)
+    shots_per_job = _int_metric(getattr(simulator if backend is None else backend, "shots", None))
+    if shots_per_job is None:
+        return empty
+    num_jobs = len(getattr(simulator, "tlist"))
+    return {
+        "shots_per_job": shots_per_job,
+        "num_jobs": num_jobs,
+        "total_shots": shots_per_job * num_jobs,
+    }
+
+
 def _resource_record(simulator: object, wall_time: float | None) -> dict[str, object]:
     """Return one simulator's runtime, shot budget, and circuit metrics."""
-    backend = getattr(simulator, "circuit_backend", None)
-    shots_per_job = getattr(simulator if backend is None else backend, "shots", None)
-    if isinstance(shots_per_job, bool) or not isinstance(shots_per_job, int):
-        num_jobs = None
-        total_shots = None
-        shots_per_job = None
-    else:
-        num_jobs = len(getattr(simulator, "tlist"))
-        total_shots = shots_per_job * num_jobs
     return {
         "simulator_id": getattr(simulator, "id"),
         "wall_time_s": wall_time,
-        "shots_per_job": shots_per_job,
-        "num_jobs": num_jobs,
-        "total_shots": total_shots,
+        **_shot_fields(simulator),
         **_circuit_metric_fields(simulator),
     }
 
@@ -349,12 +378,12 @@ def save_resource_metrics(
     Otherwise a timestamped ``resource_metrics_*.json`` file is written under
     ``output_dir`` (default ``results/``), which is created if it does not exist.
 
-    The payload is ``{"resources": [record]}``. Shot fields are ``None`` when
-    neither the circuit backend nor the simulator stores an integer ``shots``
-    count. Otherwise ``num_jobs`` is ``len(tlist)`` and ``total_shots`` is
-    ``shots_per_job * num_jobs``. ``depth``, ``width``, ``gate_count``,
-    ``t_count``, and ``toffoli_count`` are integers when the backend can
-    measure ``metrics_circuit``. Each is ``"N/A"`` when it cannot.
+    The payload is ``{"resources": [record]}``. After a sampling run, shot
+    fields come from ``last_result``. With no result, ``num_jobs`` is
+    ``len(tlist)`` and ``total_shots`` is ``shots_per_job * num_jobs``. Shot
+    fields are ``None`` when the run did not sample. ``depth``, ``width``,
+    ``gate_count``, ``t_count``, and ``toffoli_count`` are integers when the
+    backend can measure ``metrics_circuit``. Each is ``"N/A"`` when it cannot.
     """
     if path is None:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")

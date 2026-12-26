@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Aer reuses the last compiled circuit when `depth`, `width`, `gate_count`,
+`t_count`, and `toffoli_count` read the same program. Sampling runs record
+`shots_per_job`, `num_jobs`, and `total_shots` on the result, and resource
+metrics read those fields after a run.
+
 Circuit backends declare `BackendCapabilities`. Trotterization still reads exact
 expectations from NumPy, Qulacs, and Cirq by default, and `shots=` on
 `TrotterizationSimulator` samples a backend that can return counts. Existing

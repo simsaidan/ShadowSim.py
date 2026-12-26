@@ -29,7 +29,8 @@ class AerCircuitBackend:
     ``basis_gates`` is passed the same way when it is set. ``z_expectations``
     and ``x_expectations`` estimate Pauli expectations from those counts.
     ``depth``, ``width``, ``gate_count``, ``t_count``, and ``toffoli_count``
-    read that transpiled circuit. A unitary stays one instruction, so ``t``
+    read that transpiled circuit, reusing the last compilation when the
+    program matches. A unitary stays one instruction, so ``t``
     and ``ccx`` counts stay zero unless transpilation emits those names.
 
     Attributes:
@@ -62,6 +63,8 @@ class AerCircuitBackend:
         self.name = "aer"
         self.shots = _require_shots(shots)
         self.basis_gates = _basis_gates(basis_gates)
+        self._compiled_program: Program | None = None
+        self._compiled_circuit: QuantumCircuit | None = None
 
     def run_counts(self, program: Program, *, shots: int, seed: int | None) -> dict[str, int]:
         """Translate ``program`` to Qiskit, transpile that for Aer, and return counts.
@@ -224,8 +227,17 @@ class AerCircuitBackend:
         return job.result().get_counts()
 
     def _compiled(self, program: Program) -> QuantumCircuit:
-        """Translate ``program`` and transpile it for this backend's basis."""
-        return _transpile(to_qiskit(program), self._simulator(None), self.basis_gates)
+        """Translate ``program`` and transpile it for this backend's basis.
+
+        The last successful compilation is reused when ``program`` matches.
+        """
+        cached = self._compiled_circuit
+        if cached is not None and program == self._compiled_program:
+            return cached
+        compiled = _transpile(to_qiskit(program), self._simulator(None), self.basis_gates)
+        self._compiled_program = program
+        self._compiled_circuit = compiled
+        return compiled
 
 
 def _basis_gates(basis_gates: Sequence[str] | None) -> tuple[str, ...] | None:

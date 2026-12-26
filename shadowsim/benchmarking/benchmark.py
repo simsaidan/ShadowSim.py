@@ -10,7 +10,7 @@ import numpy as np
 import numpy.typing as npt
 
 from shadowsim._optional import import_optional
-from shadowsim.simulators.result import _circuit_metric_fields
+from shadowsim.simulators.result import _circuit_metric_fields, _shot_fields
 from shadowsim.simulators.simulator import Simulator, _Trace, _Traces
 
 
@@ -121,12 +121,13 @@ class Benchmark:
     def resource_metrics(self) -> list[dict[str, Any]]:
         """Return wall-clock time and shot budget for each simulator.
 
-        Requires ``run()`` first. Shot fields are ``None`` when neither the circuit
-        backend nor the simulator stores an integer ``shots`` count (for example
-        QuTiP). Otherwise ``num_jobs`` is ``len(tlist)`` and ``total_shots`` is
-        ``shots_per_job * num_jobs``. ``depth``, ``width``, ``gate_count``,
-        ``t_count``, and ``toffoli_count`` come from the final-time circuit.
-        Each is ``"N/A"`` when the backend cannot measure that circuit.
+        Requires ``run()`` first. After a sampling run, shot fields come from
+        that simulator's ``last_result``. A stub with no result still uses
+        ``len(tlist)`` and the stored shot budget. Shot fields are ``None``
+        when the run did not sample (for example QuTiP). ``depth``, ``width``,
+        ``gate_count``, ``t_count``, and ``toffoli_count`` come from the
+        final-time circuit. Each is ``"N/A"`` when the backend cannot measure
+        that circuit.
 
         ``simulator_id`` is that simulator's id. When the same id appears more
         than once, it is reported as ``id#1``, ``id#2``, and so on, in benchmark
@@ -139,25 +140,12 @@ class Benchmark:
         metrics: list[dict[str, Any]] = []
         labels = _report_ids(self.simulators)
         for simulator, wall_time, label in zip(self.simulators, self._wall_times, labels, strict=True):
-            backend = getattr(simulator, "circuit_backend", None)
-            if backend is None:
-                shots_per_job = getattr(simulator, "shots", None)
-            else:
-                shots_per_job = getattr(backend, "shots", None)
-            if shots_per_job is None:
-                num_jobs = None
-                total_shots = None
-            else:
-                num_jobs = len(simulator.tlist)
-                total_shots = shots_per_job * num_jobs
             metrics.append(
                 {
                     "simulator_id": label,
                     "title": _chart_title(simulator, label),
                     "wall_time_s": wall_time,
-                    "shots_per_job": shots_per_job,
-                    "num_jobs": num_jobs,
-                    "total_shots": total_shots,
+                    **_shot_fields(simulator),
                     **_circuit_metric_fields(simulator),
                 }
             )

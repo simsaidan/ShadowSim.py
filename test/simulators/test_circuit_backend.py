@@ -283,6 +283,32 @@ def test_aer_circuit_metrics_count_the_transpiled_circuit():
     assert backend.toffoli_count(program) == compiled.count_ops().get("ccx", 0) + compiled.count_ops().get("ccz", 0)
 
 
+def test_aer_circuit_metrics_transpile_a_program_once(monkeypatch):
+    seen = []
+    real_transpile = aer_backend_module.transpile
+
+    def counting_transpile(circ, backend):
+        seen.append(circ)
+        return real_transpile(circ, backend)
+
+    monkeypatch.setattr(aer_backend_module, "transpile", counting_transpile)
+    circuit = QuantumCircuit(3)
+    circuit.t(0)
+    circuit.tdg(1)
+    circuit.ccx(0, 1, 2)
+    circuit.ccz(0, 1, 2)
+    program = from_qiskit(circuit)
+    compiled = transpile(to_qiskit(program), AerSimulator())
+    backend = AerCircuitBackend()
+
+    assert backend.depth(program) == compiled.depth()
+    assert backend.width(program) == compiled.num_qubits == 3
+    assert backend.gate_count(program) == compiled.size()
+    assert backend.t_count(program) == compiled.count_ops().get("t", 0)
+    assert backend.toffoli_count(program) == compiled.count_ops().get("ccx", 0) + compiled.count_ops().get("ccz", 0)
+    assert len(seen) == 1
+
+
 def test_aer_backend_rejects_a_nonpositive_shot_budget():
     with pytest.raises(ValueError, match="shots must be a positive integer"):
         AerCircuitBackend(shots=0)

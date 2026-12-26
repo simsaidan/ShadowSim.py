@@ -493,8 +493,9 @@ def run_page(
     One simulator writes its runtime, shot budget, and circuit metrics with
     :func:`~shadowsim.simulators.result.save_resource_metrics`. ``plot`` is drawn by the
     page. The payload names each observable in ``labels`` and lists wall time,
-    shot budget, and circuit metrics in ``resources``. Circuit metrics are
-    ``"N/A"`` when the backend cannot measure the final-time circuit. A benchmark
+    shot totals from the sampling jobs that finished, and circuit metrics in
+    ``resources``. Circuit metrics are ``"N/A"`` when the backend cannot
+    measure the final-time circuit. A benchmark
     fills ``resources`` from
     :meth:`~shadowsim.benchmarking.benchmark.Benchmark.resource_metrics`, and each
     series names its curves ``{simulator} · {label}``. Save and export both run
