@@ -18,6 +18,7 @@ from shadowsim.simulators import (
     TrotterizationSimulator,
     apply_measurements,
 )
+from shadowsim.simulators.result import _resource_record
 from shadowsim.simulators.simulator import Simulator
 from shadowsim.simulators.trotterization_simulator import (
     _trotter_circuit,
@@ -162,6 +163,9 @@ def test_trotterization_simulator_reads_pauli_expectations():
     assert backend.qubits == [[0], [0]]
     assert backend.measured is False
     assert expectations.counts is None
+    assert "shots_per_job" not in expectations.metadata
+    assert "num_jobs" not in expectations.metadata
+    assert "total_shots" not in expectations.metadata
     assert "shots=" not in str(simulator)
     read = apply_measurements(expectations, [Measurement((0,), 'counts["0"] / shots')])
     assert read.observables[0].tolist() == [0.75, 0.75]
@@ -837,7 +841,31 @@ def test_numpy_trotter_samples_when_shots_are_requested():
     assert len(result.counts) == 3
     assert sum(result.counts[0].values()) == 32
     assert result.metadata["shots"] == 32
+    assert result.metadata["shots_per_job"] == 32
+    assert result.metadata["num_jobs"] == 3
+    assert result.metadata["total_shots"] == 96
     assert "shots=32" in str(simulator)
+
+
+@pytest.mark.circuits
+def test_numpy_trotter_records_parallel_shot_jobs():
+    simulator = _numpy_trotter(shots=8, workers=2, time_steps=3)
+    result = simulator.simulate()
+
+    assert result.metadata["shots_per_job"] == 8
+    assert result.metadata["num_jobs"] == 3
+    assert result.metadata["total_shots"] == 24
+
+
+@pytest.mark.circuits
+def test_resource_record_reads_a_finished_trotter_run():
+    simulator = _numpy_trotter(shots=8, time_steps=3)
+    result = simulator.simulate()
+    record = _resource_record(simulator, result.runtime)
+
+    assert record["shots_per_job"] == 8
+    assert record["num_jobs"] == len(simulator.tlist) == 3
+    assert record["total_shots"] == 24
 
 
 @pytest.mark.circuits

@@ -524,11 +524,13 @@ quantities as the QuTiP `e_ops`: the cavity population on qubits 0 and 1, and th
 emitter population on qubit 2. Every model lists measurements that match its
 `e_ops` this way. Numeric L∞ / L2 /
 MAE / RMSE error metrics vs the reference are available via `error_metrics`.
-Wall-clock time, shot budget (when the run samples), and
-circuit metrics are available via `resource_metrics`. Those metrics are the
-depth, qubit width, gate count, T count, and Toffoli count of the final-time
-circuit after the backend transpiles it. Each is `N/A` when the backend cannot
-report it, including QuTiP, Pauli propagation, NumPy, Qulacs, and Cirq. Error
+Wall-clock time, shot totals from the sampling jobs that finished, and
+circuit metrics are available via `resource_metrics`. After a sampling run,
+`num_jobs` and `total_shots` come from those jobs. Those circuit metrics are
+the depth, qubit width, gate count, T count, and Toffoli count of the final-time
+circuit after the backend transpiles it. Aer compiles that program once when
+all five metrics are read. Each is `N/A` when the backend cannot report it,
+including QuTiP, Pauli propagation, NumPy, Qulacs, and Cirq. Error
 and resource rows are exported together by `save_error_metrics` as
 `{"errors": ..., "resources": ...}`. `save_result_plot` saves a plot per
 simulator and an absolute-difference plot vs the reference for each challenger.

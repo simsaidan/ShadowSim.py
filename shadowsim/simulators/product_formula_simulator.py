@@ -193,6 +193,7 @@ class ProductFormulaSimulator(Simulator):
     workers: int
     shots: int | None
     _sampling: bool
+    _shot_jobs: list[int]
 
     def _configure_run(
         self,
@@ -264,6 +265,7 @@ class ProductFormulaSimulator(Simulator):
         self.basis = checked_basis
         self.shots = resolved_shots
         self._sampling = sampling
+        self._shot_jobs = []
         self._records_product_order = trotter_depth is not None and order is not None
         if trotter_depth is not None:
             self.trotter_depth = trotter_depth
@@ -320,6 +322,7 @@ class ProductFormulaSimulator(Simulator):
             if sampling:
                 function, args, kwargs = self._time_point_call(moment, index)
                 raw = cast(dict[str, int], function(*args, **kwargs))
+                self._record_shot_job(kwargs)
                 counts_by_time.append(_system_counts(raw, skip=self.counts_skip))
             else:
                 for qubit, sample in enumerate(self._expectation_samples(moment)):
@@ -340,6 +343,8 @@ class ProductFormulaSimulator(Simulator):
                 on_result=self._on_parallel_result,
             ),
         )
+        for _function, _args, kwargs in calls:
+            self._record_shot_job(kwargs)
         return [], counts
 
     def _extra_metadata(self) -> dict[str, Any]:
@@ -347,7 +352,11 @@ class ProductFormulaSimulator(Simulator):
         return {}
 
     def _metadata(self) -> dict[str, Any]:
-        """Return result metadata for this run."""
+        """Return result metadata for this run.
+
+        A sampling run also stores ``shots_per_job``, ``num_jobs``, and
+        ``total_shots`` from the circuits that finished.
+        """
         metadata: dict[str, Any] = {"num_steps": self.num_steps}
         if self._records_product_order:
             metadata["trotter_depth"] = self.trotter_depth
@@ -356,6 +365,9 @@ class ProductFormulaSimulator(Simulator):
         metadata["circuit_backend"] = self.circuit_backend.name
         if self._sampling:
             metadata["shots"] = self._sampling_shots()
+            metadata["shots_per_job"] = self._sampling_shots()
+            metadata["num_jobs"] = len(self._shot_jobs)
+            metadata["total_shots"] = sum(self._shot_jobs)
         else:
             metadata["observable_kind"] = QUBIT_EXPECTATIONS
         metadata.update(self._extra_metadata())
@@ -371,6 +383,7 @@ class ProductFormulaSimulator(Simulator):
             The stored simulation result.
         """
         started = perf_counter()
+        self._shot_jobs = []
         if self.workers == 1:
             results, counts = self._simulate_serial()
         else:
@@ -390,6 +403,10 @@ class ProductFormulaSimulator(Simulator):
         if self.shots is None:
             raise RuntimeError("sampling shots are missing")  # pragma: no cover
         return self.shots
+
+    def _record_shot_job(self, kwargs: dict[str, Any]) -> None:
+        """Record the shot count of one finished sampling call."""
+        self._shot_jobs.append(_require_shots(kwargs.get("shots")))
 
     def _shots_field(self) -> str:
         """Return the shot budget for ``str`` and ``repr``, or an empty string."""
