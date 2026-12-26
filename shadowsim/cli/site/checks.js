@@ -51,6 +51,14 @@
       if ((field.choices ?? []).includes(value)) return null;
       return `Choose a value for ${field.label}`;
     }
+    if (field.kind === "number") {
+      if (realText(value) == null) return `Enter a real number for ${field.label}`;
+      return null;
+    }
+    if (field.kind === "text") {
+      if (value.trim() === "") return `Enter a value for ${field.label}`;
+      return null;
+    }
     if (Number.isInteger(field.maximum)) {
       const minimum = Number.isInteger(field.minimum) ? field.minimum : 1;
       if (positiveIntAtMost(value, field.maximum) && BigInt(value) >= BigInt(minimum)) return null;
@@ -1042,6 +1050,17 @@
     return { id: entry.id, arguments: fields, backend: postedBackend(state, entry) };
   }
 
+  function simulatorFieldPreview(field, text) {
+    const value = String(text ?? "");
+    if (field.kind === "text") return pyString(value);
+    if (field.kind === "choice" && !/^-?\d+$/.test(value)) return pyString(value);
+    if (field.kind === "number") {
+      const number = realText(value);
+      return number == null ? value : pyFloat(number);
+    }
+    return value;
+  }
+
   function pauliBasis(state, sites) {
     const letter = measureRecord(state)?.letter ?? "Z";
     const count = qubitCount(state);
@@ -1083,7 +1102,7 @@
     for (const field of block.fields ?? []) {
       setup = setup.replaceAll(
         `{${field.name}}`,
-        String(params[field.name] ?? field.default ?? ""),
+        simulatorFieldPreview(field, params[field.name] ?? field.default ?? ""),
       );
     }
     return setup;

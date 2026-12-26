@@ -306,13 +306,17 @@ def build_simulator(selection: Mapping[str, object], *, simulator: int = 0) -> S
             ``measure.sites`` lists qubit indexes to measure. Missing ``sites``
             measures every qubit. A factory measurement already names its qubits.
             Simulator ``arguments`` are the catalog fields for that constructor.
-            ``time_steps`` is from 1 to 500. Missing it uses 101 when the
-            constructor records observables and 11 otherwise. ``num_steps`` is
-            from 1 to 100 and defaults to 4 when the constructor takes it.
-            ``trotter_depth`` is from 1 to 100 and ``order`` is 1 or 2; both
-            default to the constructor value. ``seed`` is an integer and
-            defaults to 0. A missing field uses that default. A posted name the
-            constructor does not take is ignored. A backend with a shot budget
+            An integer chip with a maximum is a positive integer up to that
+            bound. An unbounded integer chip is any integer. A choice chip must
+            be one of its listed values. A number chip is a finite real. A text
+            chip is a string. ``time_steps`` is from 1 to 500. Missing it uses
+            101 when the constructor records observables and 11 otherwise.
+            ``num_steps`` is from 1 to 100 and defaults to 4 when the
+            constructor takes it. ``trotter_depth`` is from 1 to 100 and
+            ``order`` is 1 or 2; both default to the constructor value.
+            ``seed`` is an integer and defaults to 0. A missing field uses that
+            default. A posted name the constructor does not take is ignored. A
+            backend with a shot budget
             reads ``shots`` (1 to 100000) from the backend arguments. A posted
             ``time_steps`` value is checked before the simulator extra is
             imported. A posted ``shots`` value is checked then too when that
@@ -360,7 +364,7 @@ def _build_simulator(document: _RunDocument, index: int) -> Simulator:
         steps = _selection_positive_int(
             entry.arguments, "time_steps", _OBSERVABLES_TIME_STEPS, "time steps", maximum=_MAX_TIME_STEPS
         )
-        return _qutip_simulator(model, state, measure_id, total_time, steps, sites)
+        return _qutip_simulator(model, state, measure_id, total_time, steps, sites, arguments=entry.arguments)
     if "time_steps" in entry.arguments:
         _selection_positive_int(
             entry.arguments, "time_steps", _OBSERVABLES_TIME_STEPS, "time steps", maximum=_MAX_TIME_STEPS
@@ -373,11 +377,13 @@ def _build_simulator(document: _RunDocument, index: int) -> Simulator:
         posted = _simulator_arguments(cls, entry.arguments)
         if "time_steps" in posted:
             steps = posted["time_steps"]
+            if not isinstance(steps, int):
+                raise ValueError("time steps must be a positive integer")
         else:
             steps = _selection_positive_int(
                 entry.arguments, "time_steps", _OBSERVABLES_TIME_STEPS, "time steps", maximum=_MAX_TIME_STEPS
             )
-        return _qutip_simulator(model, state, measure_id, total_time, steps, sites, cls)
+        return _qutip_simulator(model, state, measure_id, total_time, steps, sites, cls, entry.arguments)
     if not backend:
         raise ValueError("unknown backend")
     record = _backend_record(backend)
@@ -820,6 +826,7 @@ def _qutip_simulator(
     time_steps: int,
     sites: list[int],
     cls: Any = None,
+    arguments: Mapping[str, object] | None = None,
 ) -> Simulator:
     """Build an observables simulator for the posted measurement.
 
@@ -827,6 +834,8 @@ def _qutip_simulator(
     Pauli on each selected qubit. A class with ``closed_system`` set rejects a
     model that has Lindblad operators. QuTiP is imported when ``cls`` is
     omitted, so a test can replace this function without importing that extra.
+    ``arguments`` are the posted catalog chips. ``time_steps`` is always
+    passed, including when the constructor takes it through ``**kwargs``.
     """
     if measure_id == "model":
         observables = _model_records(cast(_FactoryModel, model))[0]
@@ -837,6 +846,8 @@ def _qutip_simulator(
         cls = qutip_simulator.QutipSimulator
     if getattr(cls, "closed_system", False) and model.c_ops_full:
         raise ValueError(f"{cls.__name__.removesuffix('Simulator')} is closed-system only")
+    posted = {} if arguments is None else arguments
+    extra = {name: value for name, value in _simulator_arguments(cls, posted).items() if name != "time_steps"}
     return cls(
         model.full_hamiltonians,
         model.c_ops_full,
@@ -845,6 +856,7 @@ def _qutip_simulator(
         num_qubits=model.num_qubits,
         total_time=total_time,
         time_steps=time_steps,
+        **extra,
     )
 
 
@@ -901,13 +913,17 @@ def _simulator_arguments(cls: type, arguments: Mapping[str, object]) -> dict[str
     return values
 
 
-def _posted_field(arguments: Mapping[str, object], field: ListedSimulatorField) -> int:
+def _posted_field(arguments: Mapping[str, object], field: ListedSimulatorField) -> int | float | str:
     """Return one posted chip value, or the field default when it was omitted."""
     name = field["name"]
     phrase = _field_phrase(field["label"])
-    default = int(field["default"])
     if field["kind"] == "choice":
-        return _posted_choice(arguments, name, default, phrase, list(field.get("choices") or []))
+        return _posted_choice(arguments, name, field["default"], phrase, list(field.get("choices") or []))
+    if field["kind"] == "number":
+        return _posted_number(arguments, name, field["default"], phrase)
+    if field["kind"] == "text":
+        return _posted_text(arguments, name, field["default"], phrase)
+    default = int(field["default"])
     maximum = field.get("maximum")
     if isinstance(maximum, int):
         return _selection_positive_int(arguments, name, default, phrase, maximum=maximum)
@@ -917,22 +933,84 @@ def _posted_field(arguments: Mapping[str, object], field: ListedSimulatorField) 
 def _posted_choice(
     arguments: Mapping[str, object],
     name: str,
-    default: int,
+    default: str,
     phrase: str,
     choices: list[str],
-) -> int:
+) -> int | str:
     """Return a posted choice, or ``default`` when ``name`` was omitted.
 
+    Integer ``Literal`` choices stay integers, matching ``order``. Any other
+    choice is the posted string.
+
     Raises:
-        ValueError: The posted value is not an integer, or it is not one of
-            ``choices``.
+        ValueError: The posted value is not one of ``choices``.
     """
+    if _integer_choices(choices):
+        number_default = int(default)
+        if name not in arguments:
+            return number_default
+        number = _named_integer(arguments[name], phrase)
+        allowed = [int(choice) for choice in choices]
+        if number not in allowed:
+            raise ValueError(f"{phrase} must be {' or '.join(choices)}")
+        return number
     if name not in arguments:
         return default
-    number = _named_integer(arguments[name], phrase)
-    allowed = [int(choice) for choice in choices]
-    if number not in allowed:
+    value = arguments[name]
+    if not isinstance(value, str) or value not in choices:
         raise ValueError(f"{phrase} must be {' or '.join(choices)}")
+    return value
+
+
+def _integer_choices(choices: list[str]) -> bool:
+    """Return whether every choice is an integer literal."""
+    if not choices:
+        return True
+    for choice in choices:
+        try:
+            number = int(choice)
+        except ValueError:
+            return False
+        if str(number) != choice:
+            return False
+    return True
+
+
+def _posted_number(arguments: Mapping[str, object], name: str, default: str, phrase: str) -> float:
+    """Return a posted finite number, or ``default`` when ``name`` was omitted."""
+    if name not in arguments:
+        return float(default)
+    return _named_number(arguments[name], phrase)
+
+
+def _posted_text(arguments: Mapping[str, object], name: str, default: str, phrase: str) -> str:
+    """Return a posted string, or ``default`` when ``name`` was omitted."""
+    if name not in arguments:
+        return default
+    value = arguments[name]
+    if not isinstance(value, str):
+        raise ValueError(f"{phrase} must be a string")
+    return value
+
+
+def _named_number(value: object, name: str) -> float:
+    """Return ``value`` as a finite number, rejecting booleans."""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite number")
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if not text:
+            raise ValueError(f"{name} must be a finite number")
+        try:
+            number = float(text)
+        except ValueError:
+            raise ValueError(f"{name} must be a finite number") from None
+    else:
+        raise ValueError(f"{name} must be a finite number")
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
     return number
 
 

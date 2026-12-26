@@ -108,6 +108,12 @@ backend-shaped stub. Names that already exist are refused. The command writes:
 - `test/simulators/test_{name}_simulator.py` — minimal tests that pass until you
   implement `simulate()`
 
+After scaffolding, extra constructor knobs with supported annotations (`int`,
+`float`, `str`, or a `Literal` of ints or strings) show up on the builder card,
+in the version 1 run document, and as `shadowsim simulate` flags. The page still
+fills the model, state, backend, and measurement. `workers`, `verbose`,
+`progress`, `shots`, and `basis` stay off the card.
+
 ## Adding a backend
 
 From a development install, scaffold a new circuit backend with:

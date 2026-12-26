@@ -1,12 +1,16 @@
 """Tests for research CLI commands and entry-point dispatch."""
 
 import json
+import sys
+import types
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
 from shadowsim.cli.document import build_run_document
 from shadowsim.cli.main import build_parser, main
+from shadowsim.simulators.simulator import Simulator
 
 
 def _simulate_argv(*extra: str) -> list[str]:
@@ -188,6 +192,70 @@ def test_run_missing_file(capsys: pytest.CaptureFixture[str], tmp_path: Path) ->
     missing = tmp_path / "missing.json"
     assert main(["run", str(missing)]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_simulate_flags_follow_exported_constructor_chips(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class PrecisionSimulator(Simulator):
+        def __init__(
+            self,
+            *,
+            time_steps: int,
+            precision: float = 0.01,
+            sampling_distribution: Literal["uniform", "weighted"] = "uniform",
+        ) -> None:
+            del time_steps, precision, sampling_distribution
+
+    module = types.ModuleType("custom.precision_cli")
+    module.PrecisionSimulator = PrecisionSimulator  # type: ignore[attr-defined]
+    from shadowsim import simulators
+
+    monkeypatch.setitem(simulators._EXPORTS, "PrecisionSimulator", ("custom.precision_cli", None))
+    monkeypatch.setitem(sys.modules, "custom.precision_cli", module)
+    parser = build_parser()
+    simulate = parser.parse_args(
+        [
+            "simulate",
+            "--model",
+            "ising",
+            "--simulator",
+            "precision",
+            "--time-steps",
+            "2",
+            "--precision",
+            "0.001",
+            "--sampling-distribution",
+            "weighted",
+            "--print-document",
+        ]
+    )
+    assert simulate.precision == "0.001"
+    assert simulate.sampling_distribution == "weighted"
+    assert (
+        main(
+            [
+                "simulate",
+                "--model",
+                "ising",
+                "--qubits",
+                "2",
+                "--simulator",
+                "precision",
+                "--time-steps",
+                "2",
+                "--precision",
+                "0.001",
+                "--sampling-distribution",
+                "weighted",
+                "--print-document",
+            ]
+        )
+        == 0
+    )
+    document = json.loads(capsys.readouterr().out)
+    assert document["simulators"][0]["arguments"]["precision"] == "0.001"
+    assert document["simulators"][0]["arguments"]["sampling_distribution"] == "weighted"
 
 
 @pytest.mark.qutip

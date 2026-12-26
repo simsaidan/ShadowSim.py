@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Simulator chips come from constructor signatures. A constructor parameter
+becomes a card, document, and CLI field when its annotation is `int`, `float`,
+`str`, or a `Literal` of ints or strings. Existing version 1 documents and the
+shipped QuTiP, Trotter, Split J, and Hybrid WML cards keep working.
+
 Aer reuses the last compiled circuit when `depth`, `width`, `gate_count`,
 `t_count`, and `toffoli_count` read the same program. Sampling runs record
 `shots_per_job`, `num_jobs`, and `total_shots` on the result, and resource
