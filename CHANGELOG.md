@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+Circuit simulators build an unmeasured program in `_evolution_program`.
+`ProductFormulaSimulator` adds basis rotations and measurement, samples or
+reads expectations, and builds `metrics_circuit`. Existing Trotter, Split J,
+and Hybrid WML constructors stay the same. `new-simulator --kind circuit`
+writes that program hook.
+
 Simulator chips come from constructor signatures. A constructor parameter
 becomes a card, document, and CLI field when its annotation is `int`, `float`,
 `str`, or a `Literal` of ints or strings. Existing version 1 documents and the

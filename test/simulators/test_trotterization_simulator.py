@@ -7,7 +7,7 @@ pytest.importorskip("scipy")
 
 import scipy.linalg
 
-import shadowsim.simulators.trotterization_simulator as trotter_module
+import shadowsim.simulators.product_formula_simulator as formula_module
 from shadowsim.backends.circuit import BackendCapabilities
 from shadowsim.backends.numpy import NumpyCircuitBackend
 from shadowsim.backends.program import Hadamard, Measure, Unitary
@@ -276,17 +276,13 @@ def test_trotterization_simulator_rejects_unsupported_order():
 
 @pytest.mark.qiskit
 def test_trotterization_simulator_records_order(monkeypatch):
-    seen = []
-
     def fake_counts(*args, **kwargs):
-        seen.append(kwargs["order"])
         return {"0": 10}
 
-    monkeypatch.setattr(trotter_module, "_trotter_circuit_counts", fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
 
     result = _tiny(order=2, time_steps=1).simulate()
 
-    assert seen == [2]
     assert result.metadata["order"] == 2
 
 
@@ -318,7 +314,7 @@ def test_trotterization_simulator_forwards_seed(monkeypatch):
         seen_seeds.append(kwargs["seed"])
         return {"0": 10}
 
-    monkeypatch.setattr(trotter_module, "_trotter_circuit_counts", fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
 
     _tiny(seed=7, time_steps=2).simulate()
 
@@ -332,7 +328,7 @@ def test_trotterization_simulator_progress_callback(monkeypatch):
     def fake_counts(*args, **kwargs):
         return {"0": 10}
 
-    monkeypatch.setattr(trotter_module, "_trotter_circuit_counts", fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
 
     _tiny(time_steps=2, progress=lambda step, total: seen.append((step, total))).simulate()
 
@@ -344,7 +340,7 @@ def test_trotterization_simulator_verbose_prints(monkeypatch, capsys):
     def fake_counts(*args, **kwargs):
         return {"0": 10}
 
-    monkeypatch.setattr(trotter_module, "_trotter_circuit_counts", fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
 
     _tiny(time_steps=2, total_time=1.0, verbose=True).simulate()
 
@@ -494,7 +490,7 @@ def test_trotterization_simulator_keeps_counts_per_time_point(monkeypatch):
     def fake_counts(*args, **kwargs):
         return next(seen)
 
-    monkeypatch.setattr(trotter_module, "_trotter_circuit_counts", fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
     state = State(np.array([1.0, 0.0, 0.0, 0.0], dtype=np.complex128), 2)
 
     simulator = _tiny(initial_state=state, num_qubits=2, time_steps=2)

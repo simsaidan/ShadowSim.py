@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("scipy")
 
 import shadowsim.simulators._time_points as time_points
-import shadowsim.simulators.hybrid_wml_simulator as hybrid_module
+import shadowsim.simulators.product_formula_simulator as formula_module
 from shadowsim.backends.program import Unitary
 from shadowsim.core import Hamiltonian, LocalHamiltonian, LocalOperator, Operator, State
 from shadowsim.simulators import HybridWMLSimulator, Measurement
@@ -266,7 +266,7 @@ def test_workers_match_the_serial_counts() -> None:
 
 @pytest.mark.qiskit
 def test_serial_run_is_quiet_by_default(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr(hybrid_module, "_hybrid_wml", lambda *args, **kwargs: {"0": 4})
+    monkeypatch.setattr(formula_module, "_sample_program", lambda *args, **kwargs: {"0": 4})
 
     _make().simulate()
 
@@ -277,7 +277,7 @@ def test_serial_run_is_quiet_by_default(monkeypatch: pytest.MonkeyPatch, capsys:
 def test_serial_run_reports_progress_when_verbose(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(hybrid_module, "_hybrid_wml", lambda *args, **kwargs: {"0": 4})
+    monkeypatch.setattr(formula_module, "_sample_program", lambda *args, **kwargs: {"0": 4})
     seen: list[tuple[int, int]] = []
 
     _make(verbose=True, progress=lambda step, total: seen.append((step, total))).simulate()
@@ -317,15 +317,18 @@ class _RunSubmitted:
 def test_parallel_run_reports_progress_and_keeps_system_bits(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def fake(*args: object, **kwargs: object) -> dict[str, int]:
-        if float(args[4]) == 0.0:  # type: ignore[arg-type]
+    seen: list[tuple[int, int]] = []
+    simulator = _make(workers=2, verbose=True, seed=-4, progress=lambda step, total: seen.append((step, total)))
+    first = simulator._measured_program(0.0, 0)
+
+    def fake(program: object, **kwargs: object) -> dict[str, int]:
+        del kwargs
+        if program == first:
             return {"01": 4}
         return {"10": 4}
 
-    monkeypatch.setattr(hybrid_module, "_hybrid_wml", fake)
+    monkeypatch.setattr(formula_module, "_sample_program", fake)
     monkeypatch.setattr(time_points, "ProcessPoolExecutor", _RunSubmitted)
-    seen: list[tuple[int, int]] = []
-    simulator = _make(workers=2, verbose=True, seed=-4, progress=lambda step, total: seen.append((step, total)))
 
     result = simulator.simulate()
 

@@ -10,13 +10,13 @@ from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Uni
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.operator import Operator, _Matrix
 from shadowsim.core.state import State
-from shadowsim.simulators._time_points import TimeCall
 from shadowsim.simulators.product_formula_simulator import (
     ProductFormulaSimulator,
     _check_order,
     _default_circuit_backend,
     _measure_all,
     _rotate_to_basis,
+    _sample_program,
 )
 
 ProgressCallback = Callable[[int, int], None]
@@ -47,7 +47,7 @@ def _trotter_slice_unitaries(
     return [*forward, full, *reversed(forward)]
 
 
-def _trotter_circuit(
+def _trotter_body(
     hamiltonians: List[LocalHamiltonian],
     initial_state: State,
     num_qubits: int,
@@ -56,15 +56,12 @@ def _trotter_circuit(
     trotter_depth: int = 1,
     order: Literal[1, 2] = 1,
     verbose: bool = False,
-    basis: str | None = None,
 ) -> Program:
-    """Return one closed-system product-formula program, without measurement.
+    """Return one closed-system product-formula program, without rotations or measurement.
 
     ``order=1`` is the first-order product. ``order=2`` is one Strang step per slice.
     ``trotter_depth`` is the number of slices in this time sample, for both orders.
-    Each qubit is rotated so a following Z measurement reads its letter of
-    ``basis``. ``None`` measures every qubit in Z. Qubit 0 is the least significant
-    bit of each matrix.
+    Qubit 0 is the least significant bit of each matrix.
     """
     if num_steps <= 0:
         raise ValueError("num_steps must be a positive integer")
@@ -88,8 +85,39 @@ def _trotter_circuit(
                 operations.append(Unitary(matrix, tuple(reversed(sites))))
 
     operations.append(Barrier(qubits))
-    operations.extend(_rotate_to_basis(basis, num_qubits))
     return Program(num_qubits, 0, operations)
+
+
+def _trotter_circuit(
+    hamiltonians: List[LocalHamiltonian],
+    initial_state: State,
+    num_qubits: int,
+    t: float,
+    num_steps: int,
+    trotter_depth: int = 1,
+    order: Literal[1, 2] = 1,
+    verbose: bool = False,
+    basis: str | None = None,
+) -> Program:
+    """Return one closed-system product-formula program, without measurement.
+
+    ``order=1`` is the first-order product. ``order=2`` is one Strang step per slice.
+    ``trotter_depth`` is the number of slices in this time sample, for both orders.
+    Each qubit is rotated so a following Z measurement reads its letter of
+    ``basis``. ``None`` measures every qubit in Z. Qubit 0 is the least significant
+    bit of each matrix.
+    """
+    body = _trotter_body(
+        hamiltonians,
+        initial_state,
+        num_qubits,
+        t,
+        num_steps,
+        trotter_depth,
+        order=order,
+        verbose=verbose,
+    )
+    return Program(num_qubits, 0, (*body.operations, *_rotate_to_basis(basis, num_qubits)))
 
 
 def _trotter_circuit_counts(
@@ -131,7 +159,7 @@ def _trotter_circuit_counts(
     counts_backend = (
         circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
     )
-    return counts_backend.run_counts(measured, shots=shots, seed=seed)
+    return _sample_program(measured, shots=shots, seed=seed, circuit_backend=counts_backend)
 
 
 class TrotterizationSimulator(ProductFormulaSimulator):
@@ -226,33 +254,9 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             shots=shots,
         )
 
-    def _time_point_call(self, t: float, _index: int) -> TimeCall:
-        """Return the closed-system counts call for time ``t``."""
-        hamiltonians = cast(list[LocalHamiltonian], self.hamiltonians)
-        return (
-            _trotter_circuit_counts,
-            (
-                hamiltonians,
-                self.initial_state,
-                self.num_qubits,
-                t,
-                self.num_steps,
-                self.trotter_depth,
-            ),
-            {
-                "order": self.order,
-                "verbose": self.verbose,
-                "shots": self._sampling_shots(),
-                # Same seed the serial loop passes for this circuit.
-                "seed": self.seed,
-                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
-                "basis": self.basis,
-            },
-        )
-
-    def _expectation_samples(self, t: float) -> list[float]:
-        """Return each qubit's ``basis`` expectation at time ``t`` from a backend without shots."""
-        circuit = _trotter_circuit(
+    def _evolution_program(self, t: float, _index: int) -> Program:
+        """Return the unmeasured Trotter program for time ``t``."""
+        return _trotter_body(
             cast(list[LocalHamiltonian], self.hamiltonians),
             self.initial_state,
             self.num_qubits,
@@ -261,29 +265,4 @@ class TrotterizationSimulator(ProductFormulaSimulator):
             self.trotter_depth,
             order=self.order,
             verbose=self.verbose,
-            basis=self.basis,
         )
-        qubits = list(range(self.num_qubits))
-        backend = cast(ExpectationBackend, self.circuit_backend)
-        values = backend.z_expectations(circuit, qubits, shots=1, seed=self.seed)
-        return [float(value) for value in values]
-
-    def metrics_circuit(self) -> Program:
-        """Return the program executed at the final time.
-
-        A sampling backend includes the computational-basis measurement.
-        """
-        program = _trotter_circuit(
-            cast(list[LocalHamiltonian], self.hamiltonians),
-            self.initial_state,
-            self.num_qubits,
-            float(self.tlist[-1]),
-            self.num_steps,
-            self.trotter_depth,
-            order=self.order,
-            verbose=False,
-            basis=self.basis,
-        )
-        if not self._sampling:
-            return program
-        return Program(program.num_qubits, program.num_qubits, (*program.operations, *_measure_all(program.num_qubits)))

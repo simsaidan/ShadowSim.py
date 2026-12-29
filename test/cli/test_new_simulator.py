@@ -148,6 +148,13 @@ def test_generated_stub_imports_and_raises(tmp_path):
     create_simulator("Bar", repo_root=root)
     stub = root / "shadowsim" / "simulators" / "bar_simulator.py"
 
+    stub_text = stub.read_text(encoding="utf-8")
+    assert "class BarSimulator(ProductFormulaSimulator):" in stub_text
+    assert "def _evolution_program" in stub_text
+    test_text = (root / "test" / "simulators" / "test_bar_simulator.py").read_text(encoding="utf-8")
+    assert "circuit_backend=_Backend()" in test_text
+    assert "ProductFormulaSimulator" in test_text
+
     spec = importlib.util.spec_from_file_location("bar_simulator_scaffold", stub)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -155,6 +162,10 @@ def test_generated_stub_imports_and_raises(tmp_path):
     cls = module.BarSimulator
 
     z = np.diag([1.0, -1.0]).astype(np.complex128)
+
+    class Backend:
+        name = "stub"
+
     sim = cls(
         [Hamiltonian(z)],
         [],
@@ -162,6 +173,7 @@ def test_generated_stub_imports_and_raises(tmp_path):
         num_qubits=1,
         total_time=0.1,
         time_steps=3,
+        circuit_backend=Backend(),
     )
     assert sim.id == "bar_simulator"
     with pytest.raises(NotImplementedError, match="TODO: implement"):
@@ -388,6 +400,7 @@ def test_main_success_on_fake_repo(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "Created BazSimulator" in out
     assert "kind:   circuit" in out
+    assert "Next: implement _evolution_program() (look for TODO)." in out
     assert (root / "shadowsim" / "simulators" / "baz_simulator.py").is_file()
 
 
@@ -408,8 +421,9 @@ def test_render_stub_contains_todo():
     assert 'title = "Demo"' in text
     assert "# TODO: implement your simulator here" in text
     assert 'raise NotImplementedError("TODO: implement your simulator here")' in text
-    assert "SimulationResult" in text
-    assert "self._make_result" in text
+    assert "ProductFormulaSimulator" in text
+    assert "def _evolution_program" in text
+    assert "circuit_backend" in text
     assert "observables" not in text
 
 
@@ -540,7 +554,9 @@ def test_main_classical_open_from_flags(tmp_path, monkeypatch, capsys):
     root = _fake_repo(tmp_path)
     _bind_repo(monkeypatch, root)
     assert main(["--name", "Ode", "--kind", "classical", "--lindblads", "yes"]) == 0
-    assert "lindblads: yes" in capsys.readouterr().out
+    captured = capsys.readouterr().out
+    assert "lindblads: yes" in captured
+    assert "Next: implement simulate() (look for TODO)." in captured
     stub = (root / "shadowsim" / "simulators" / "ode_simulator.py").read_text(encoding="utf-8")
     assert "closed_system = False" in stub
     assert "Simulate open or closed quantum dynamics with Ode." in stub

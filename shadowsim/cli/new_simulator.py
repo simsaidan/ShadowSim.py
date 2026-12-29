@@ -78,7 +78,8 @@ def normalize_kind(raw: str) -> Kind:
     """Validate a simulator kind.
 
     ``classical`` records observables and takes no circuit backend, the same
-    shape as QuTiP. ``circuit`` keeps a backend-shaped stub.
+    shape as QuTiP. ``circuit`` writes a ``ProductFormulaSimulator`` stub that
+    supplies an unmeasured program.
     """
     kind = raw.strip().lower()
     if kind == "classical":
@@ -182,19 +183,24 @@ def _render_circuit_stub(names: SimulatorNames) -> str:
     """Return the source for a circuit-backend simulator stub."""
     return f'''"""{names.base_name} simulator backend stub."""
 
-from time import perf_counter
+from collections.abc import Callable
 
+from shadowsim.backends.circuit import ExpectationBackend, SamplingBackend
+from shadowsim.backends.program import Program
 from shadowsim.core.hamiltonian import Hamiltonian
 from shadowsim.core.operator import Operator
 from shadowsim.core.state import State
-from shadowsim.simulators.result import SimulationResult
-from shadowsim.simulators.simulator import Simulator
+from shadowsim.simulators.product_formula_simulator import ProductFormulaSimulator
+
+ProgressCallback = Callable[[int, int], None]
 
 
-class {names.class_name}(Simulator):
+class {names.class_name}(ProductFormulaSimulator):
     """Simulate quantum dynamics with {names.base_name}.
 
     TODO: replace this docstring with a real description of the backend.
+    Implement ``_evolution_program``. The shared runner rotates into ``basis``,
+    measures, samples or reads expectations, and builds ``metrics_circuit``.
     """
 
     title = "{names.base_name}"
@@ -208,7 +214,15 @@ class {names.class_name}(Simulator):
         num_qubits: int,
         total_time: float,
         time_steps: int,
-    ):
+        num_steps: int = 1,
+        verbose: bool = False,
+        seed: int | None = None,
+        progress: ProgressCallback | None = None,
+        workers: int = 1,
+        circuit_backend: SamplingBackend | ExpectationBackend | None = None,
+        basis: str | None = None,
+        shots: int | None = None,
+    ) -> None:
         """Initialize a {names.class_name} for the given model."""
         super().__init__(
             hamiltonians,
@@ -219,41 +233,25 @@ class {names.class_name}(Simulator):
             time_steps=time_steps,
             id="{names.simulator_id}",
         )
+        self._configure_run(
+            num_steps=num_steps,
+            verbose=verbose,
+            seed=seed,
+            progress=progress,
+            workers=workers,
+            circuit_backend=circuit_backend,
+            basis=basis,
+            shots=shots,
+        )
 
-    def simulate(self) -> SimulationResult:
-        """Evolve the system, store traces in ``self.results``, return ``SimulationResult``.
+    def _evolution_program(self, t: float, index: int) -> Program:
+        """Return the unmeasured program for time ``t`` at ``index``.
 
-        Use ``self._make_result(traces, runtime=..., seed=...)`` after setting
-        ``self.results`` so metadata (version, params, runtime) is retained.
+        Build prepare, evolution, and resets only. The runner adds basis
+        rotations and the sampling measurement.
         """
         # TODO: implement your simulator here
-        # started = perf_counter()
-        # ... compute expectation traces ...
-        # self.results = traces
-        # return self._make_result(traces, runtime=perf_counter() - started)
         raise NotImplementedError("TODO: implement your simulator here")
-
-    def __str__(self):
-        """Return a short string representation of the simulator."""
-        return (
-            "{names.class_name}("
-            f"num_qubits={{self.num_qubits}}, "
-            f"time_steps={{self.time_steps}}"
-            ")"
-        )
-
-    def __repr__(self):
-        """Return a detailed string representation of the simulator."""
-        return (
-            "{names.class_name}("
-            f"hamiltonians={{self.hamiltonians!r}}, "
-            f"lindblads={{self.lindblads!r}}, "
-            f"initial_state={{self.initial_state!r}}, "
-            f"num_qubits={{self.num_qubits}}, "
-            f"total_time={{self.total_time}}, "
-            f"time_steps={{self.time_steps}}"
-            ")"
-        )
 '''
 
 
@@ -372,11 +370,16 @@ def _render_circuit_test(names: SimulatorNames) -> str:
     return f'''import numpy as np
 import pytest
 
-from shadowsim.core import Hamiltonian, Operator, State
+from shadowsim.core import Hamiltonian, State
 from shadowsim.simulators import {names.class_name}
+from shadowsim.simulators.product_formula_simulator import ProductFormulaSimulator
 from shadowsim.simulators.simulator import Simulator
 
 Z = np.diag([1.0, -1.0]).astype(np.complex128)
+
+
+class _Backend:
+    name = "stub"
 
 
 def _tiny():
@@ -387,12 +390,14 @@ def _tiny():
         num_qubits=1,
         total_time=0.1,
         time_steps=3,
+        circuit_backend=_Backend(),
     )
 
 
 def test_{names.snake_name}_simulator_is_simulator():
     sim = _tiny()
     assert isinstance(sim, Simulator)
+    assert isinstance(sim, ProductFormulaSimulator)
     assert sim.id == "{names.simulator_id}"
 
 
@@ -547,7 +552,7 @@ def create_simulator(
 
     ``kind="classical"`` writes a QuTiP-shaped constructor that takes
     ``observables``. ``closed_system`` is set on that class from the Lindblad
-    answer. A circuit scaffold leaves both at the backend-shaped default.
+    answer. A circuit scaffold writes a ``ProductFormulaSimulator`` subclass.
     """
     names = derive_names(raw_name)
     resolved = _resolve_kind(kind, closed_system=closed_system)
@@ -634,7 +639,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--kind",
         choices=["classical", "circuit"],
         help=(
-            "classical records observables and takes no circuit backend; circuit uses a backend. Prompted if omitted."
+            "classical records observables and takes no circuit backend; "
+            "circuit builds an unmeasured program. Prompted if omitted."
         ),
     )
     parser.add_argument(
@@ -663,7 +669,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  module: shadowsim/simulators/{names.stub_filename}")
     print("  export: shadowsim/simulators/__init__.py")
     print(f"  test:   test/simulators/{names.test_filename}")
-    print("Next: implement simulate() (look for TODO).")
+    if kind == "circuit":
+        print("Next: implement _evolution_program() (look for TODO).")
+    else:
+        print("Next: implement simulate() (look for TODO).")
     return 0
 
 

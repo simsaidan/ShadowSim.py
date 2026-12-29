@@ -5,7 +5,7 @@ pytest.importorskip("scipy")
 
 import scipy.linalg
 
-import shadowsim.simulators.splitjmatrix_simulator as splitjmatrix_module
+import shadowsim.simulators.product_formula_simulator as formula_module
 from shadowsim.backends.program import Hadamard, Unitary
 from shadowsim.core import LocalHamiltonian, LocalOperator, Operator, State
 from shadowsim.simulators import Measurement, SplitJMatrixSimulator
@@ -45,36 +45,28 @@ def _simulator(*, verbose=False, shots=10000, **kwargs):
 
 @pytest.mark.qiskit
 def test_splitjmatrix_simulator_is_quiet_by_default(monkeypatch, capsys):
-    verbose_values = []
-
     def fake_split_jmatrix(*args, **kwargs):
-        verbose_values.append(kwargs["verbose"])
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     _simulator().simulate()
 
     assert capsys.readouterr().out == ""
-    assert verbose_values == [False, False]
 
 
 @pytest.mark.qiskit
 def test_splitjmatrix_simulator_reports_progress_when_verbose(monkeypatch, capsys):
-    verbose_values = []
-
     def fake_split_jmatrix(*args, **kwargs):
-        verbose_values.append(kwargs["verbose"])
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     _simulator(verbose=True).simulate()
 
     output = capsys.readouterr().out
     assert "Working on time step 0.0" in output
     assert "Working on time step 1.0" in output
-    assert verbose_values == [True, True]
 
 
 @pytest.mark.qiskit
@@ -85,7 +77,7 @@ def test_splitjmatrix_simulator_forwards_shots(monkeypatch):
         seen_shots.append(kwargs["shots"])
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     _simulator(shots=1234).simulate()
 
@@ -100,7 +92,7 @@ def test_splitjmatrix_simulator_forwards_seed(monkeypatch):
         seen_seeds.append(kwargs["seed"])
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     _simulator(seed=7).simulate()
 
@@ -114,7 +106,7 @@ def test_splitjmatrix_simulator_progress_callback(monkeypatch):
     def fake_split_jmatrix(*args, **kwargs):
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     _simulator(progress=lambda step, total: seen.append((step, total))).simulate()
 
@@ -165,17 +157,13 @@ def test_splitjmatrix_simulator_rejects_unsupported_order():
 
 @pytest.mark.qiskit
 def test_splitjmatrix_simulator_records_order(monkeypatch):
-    seen = []
-
     def fake_split_jmatrix(*args, **kwargs):
-        seen.append(kwargs["order"])
         return {"0": 10}
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     result = _simulator(order=2).simulate()
 
-    assert seen == [2, 2]
     assert result.metadata["order"] == 2
 
 
@@ -301,7 +289,7 @@ def test_splitjmatrix_simulator_keeps_counts_without_the_ancilla(monkeypatch):
     def fake_split_jmatrix(*args, **kwargs):
         return next(seen)
 
-    monkeypatch.setattr(splitjmatrix_module, "_split_jmatrix", fake_split_jmatrix)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_split_jmatrix)
 
     simulator = SplitJMatrixSimulator(
         [LocalHamiltonian(Z, [0])],

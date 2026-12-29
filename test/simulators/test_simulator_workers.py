@@ -4,7 +4,6 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
-from types import ModuleType
 
 import numpy as np
 import pytest
@@ -16,8 +15,8 @@ pytest.importorskip("qiskit_aer")
 pytest.importorskip("scipy")
 
 import shadowsim.simulators._time_points as time_points
-import shadowsim.simulators.splitjmatrix_simulator as splitj_module
-import shadowsim.simulators.trotterization_simulator as trotter_module
+import shadowsim.simulators.product_formula_simulator as formula_module
+from shadowsim.backends.program import Program
 from shadowsim.core import LocalHamiltonian, State
 from shadowsim.simulators import Measurement, SplitJMatrixSimulator, TrotterizationSimulator
 
@@ -63,13 +62,12 @@ _SIMULATORS = [
 ]
 
 
-def _counts_for_time(args: tuple[object, ...], time_index: int, *, later: float) -> dict[str, int]:
+def _counts_for_program(program: object, later: Program) -> dict[str, int]:
     """Return a sure ``|0>`` or ``|1>`` count, so a swapped time is visible.
 
     Keys have two bits, so Split J still has a system bit after dropping its ancilla.
     """
-    t = float(args[time_index])  # type: ignore[arg-type]
-    if np.isclose(t, later):
+    if program == later:
         return {"11": 4}
     return {"00": 4}
 
@@ -84,7 +82,9 @@ class _LastFinishesFirst:
     def __init__(self, max_workers: int, mp_context: object | None = None) -> None:
         self.max_workers = max_workers
         self.mp_context = mp_context
-        self._jobs: list[tuple[Future[dict[str, int]], Callable[..., dict[str, int]], tuple[object, ...]]] = []
+        self._jobs: list[
+            tuple[Future[dict[str, int]], Callable[..., dict[str, int]], tuple[object, ...], dict[str, object]]
+        ] = []
         self._thread: threading.Thread | None = None
 
     def submit(
@@ -95,7 +95,7 @@ class _LastFinishesFirst:
         **kwargs: object,
     ) -> Future[dict[str, int]]:
         future: Future[dict[str, int]] = Future()
-        self._jobs.append((future, fn, args))
+        self._jobs.append((future, fn, args, kwargs))
         if len(self._jobs) >= 2:
             self._finish(self._jobs[-1])
             self._thread = threading.Thread(target=self._finish_earlier, daemon=True)
@@ -106,10 +106,18 @@ class _LastFinishesFirst:
         if wait and self._thread is not None:
             self._thread.join(timeout=2)
 
-    def _finish(self, job: tuple[Future[dict[str, int]], Callable[..., dict[str, int]], tuple[object, ...]]) -> None:
-        future, fn, args = job
+    def _finish(
+        self,
+        job: tuple[
+            Future[dict[str, int]],
+            Callable[..., dict[str, int]],
+            tuple[object, ...],
+            dict[str, object],
+        ],
+    ) -> None:
+        future, fn, args, kwargs = job
         try:
-            future.set_result(fn(*args))
+            future.set_result(fn(*args, **kwargs))
         except Exception as exc:
             future.set_exception(exc)
 
@@ -143,7 +151,7 @@ class _RunSubmitted:
     ) -> Future[dict[str, int]]:
         future: Future[dict[str, int]] = Future()
         try:
-            future.set_result(fn(*args))
+            future.set_result(fn(*args, **kwargs))
         except Exception as exc:
             future.set_exception(exc)
         return future
@@ -167,28 +175,20 @@ def test_workers_match_the_serial_trace(make: _Make) -> None:
     assert np.array_equal(curve, _population(parallel))
 
 
-@pytest.mark.parametrize(
-    ("make", "module", "circuit_name", "time_index"),
-    [
-        pytest.param(_make_split, splitj_module, "_split_jmatrix", 4, id="split_j"),
-        pytest.param(_make_trotter, trotter_module, "_trotter_circuit_counts", 3, id="trotter"),
-    ],
-)
+@pytest.mark.parametrize("make", _SIMULATORS)
 def test_out_of_order_completion_keeps_tlist_order(
     make: _Make,
-    module: ModuleType,
-    circuit_name: str,
-    time_index: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[tuple[int, int]] = []
     sim = make(workers=2, progress=lambda step, total: seen.append((step, total)))
-    later = float(sim.tlist[-1])
+    later = sim._measured_program(float(sim.tlist[-1]), len(sim.tlist) - 1)
 
-    def fake_counts(*args: object, **kwargs: object) -> dict[str, int]:
-        return _counts_for_time(args, time_index, later=later)
+    def fake_counts(program: object, **kwargs: object) -> dict[str, int]:
+        del kwargs
+        return _counts_for_program(program, later)
 
-    monkeypatch.setattr(module, circuit_name, fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
     monkeypatch.setattr(time_points, "ProcessPoolExecutor", _LastFinishesFirst)
 
     sim.simulate()
@@ -197,28 +197,20 @@ def test_out_of_order_completion_keeps_tlist_order(
     assert seen == [(1, 2), (0, 2)]
 
 
-@pytest.mark.parametrize(
-    ("make", "module", "circuit_name", "time_index"),
-    [
-        pytest.param(_make_split, splitj_module, "_split_jmatrix", 4, id="split_j"),
-        pytest.param(_make_trotter, trotter_module, "_trotter_circuit_counts", 3, id="trotter"),
-    ],
-)
+@pytest.mark.parametrize("make", _SIMULATORS)
 def test_parallel_verbose_prints_each_finished_time(
     make: _Make,
-    module: ModuleType,
-    circuit_name: str,
-    time_index: int,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     sim = make(workers=2, verbose=True)
-    later = float(sim.tlist[-1])
+    later = sim._measured_program(float(sim.tlist[-1]), len(sim.tlist) - 1)
 
-    def fake_counts(*args: object, **kwargs: object) -> dict[str, int]:
-        return _counts_for_time(args, time_index, later=later)
+    def fake_counts(program: object, **kwargs: object) -> dict[str, int]:
+        del kwargs
+        return _counts_for_program(program, later)
 
-    monkeypatch.setattr(module, circuit_name, fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
     monkeypatch.setattr(time_points, "ProcessPoolExecutor", _RunSubmitted)
 
     sim.simulate()
@@ -243,29 +235,21 @@ def test_workers_below_one_are_rejected(make: _Make) -> None:
         make(workers=0)
 
 
-@pytest.mark.parametrize(
-    ("make", "module", "circuit_name", "time_index"),
-    [
-        pytest.param(_make_split, splitj_module, "_split_jmatrix", 4, id="split_j"),
-        pytest.param(_make_trotter, trotter_module, "_trotter_circuit_counts", 3, id="trotter"),
-    ],
-)
+@pytest.mark.parametrize("make", _SIMULATORS)
 def test_a_failed_time_point_does_not_return_partial_results(
     make: _Make,
-    module: ModuleType,
-    circuit_name: str,
-    time_index: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sim = make(workers=2)
-    later = float(sim.tlist[-1])
+    later = sim._measured_program(float(sim.tlist[-1]), len(sim.tlist) - 1)
 
-    def fake_counts(*args: object, **kwargs: object) -> dict[str, int]:
-        if np.isclose(float(args[time_index]), later):  # type: ignore[arg-type]
+    def fake_counts(program: object, **kwargs: object) -> dict[str, int]:
+        del kwargs
+        if program == later:
             raise RuntimeError("time point failed")
         return {"0": 4}
 
-    monkeypatch.setattr(module, circuit_name, fake_counts)
+    monkeypatch.setattr(formula_module, "_sample_program", fake_counts)
     monkeypatch.setattr(time_points, "ProcessPoolExecutor", _RunSubmitted)
 
     with pytest.raises(RuntimeError, match="time point failed"):
