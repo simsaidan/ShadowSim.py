@@ -99,14 +99,18 @@ Omit `--name`, `--kind`, or `--lindblads` to be prompted. The name must be
 **PascalCase** (no spaces). `--kind classical` writes a reference solver that
 records `observables` and takes no circuit backend, the same shape as QuTiP.
 `--lindblads no` sets `closed_system = True` on that class; `--lindblads yes`
-leaves the solver able to take Lindblad operators. `--kind circuit` keeps a
-backend-shaped stub. Names that already exist are refused. The command writes:
+leaves the solver able to take Lindblad operators. `--kind circuit` writes a
+`ProductFormulaSimulator` subclass. Implement `_evolution_program` so it returns
+the unmeasured program for one time. The shared runner adds basis rotations and
+measurement, samples or reads expectations, and builds `metrics_circuit`. Names
+that already exist are refused. The command writes:
 
 - `shadowsim/simulators/{name}_simulator.py` — stub with
   `# TODO: implement your simulator here`
 - an export in `shadowsim/simulators/__init__.py`
 - `test/simulators/test_{name}_simulator.py` — minimal tests that pass until you
-  implement `simulate()`
+  implement `_evolution_program()` for a circuit simulator, or `simulate()` for
+  a classical simulator
 
 After scaffolding, extra constructor knobs with supported annotations (`int`,
 `float`, `str`, or a `Literal` of ints or strings) show up on the builder card,

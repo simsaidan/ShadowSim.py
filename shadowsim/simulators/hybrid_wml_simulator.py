@@ -10,18 +10,19 @@ from typing import Any, cast
 import numpy as np
 import scipy.linalg
 
-from shadowsim.backends.circuit import SamplingBackend, backend_shots
-from shadowsim.backends.program import Barrier, Measure, Operation, Prepare, Program, Reset, Unitary
+from shadowsim.backends.circuit import SamplingBackend
+from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Reset, Unitary
 from shadowsim.core.hamiltonian import Hamiltonian
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.local_operator import LocalOperator
 from shadowsim.core.operator import Operator
 from shadowsim.core.state import State
-from shadowsim.simulators._time_points import TimeCall
 from shadowsim.simulators.product_formula_simulator import (
     ProductFormulaSimulator,
     _default_circuit_backend,
+    _measure_system,
     _rotate_to_basis,
+    _sample_program,
 )
 
 __all__ = ["HybridWMLSimulator"]
@@ -231,7 +232,7 @@ def _apply_jump_step(operations: list[Operation], term: _JumpTerm, matrix: np.nd
     operations.append(Reset(0))
 
 
-def _hybrid_wml_circuit(
+def _hybrid_wml_body(
     hamiltonians: Sequence[Hamiltonian],
     lindblads: Sequence[Operator],
     initial_state: State,
@@ -242,17 +243,15 @@ def _hybrid_wml_circuit(
     verbose: bool = False,
     seed: int | None = None,
     time_index: int = 0,
-    basis: str | None = None,
 ) -> Program:
-    """Return one hybrid WML program for time ``t``, including the measurement.
+    """Return one hybrid WML program for time ``t``, without rotations or measurement.
 
     Each of the ``num_steps`` samples one spectral Hamiltonian term or one
     Lindblad. A Hamiltonian term is prepared on the program register and coupled
     with ``exp(-i sgn(λ) SWAP Δ)``, where ``Δ = c t / num_steps``. A Lindblad
     ``L`` is applied as ``exp(-i J_L sqrt(τ))`` with
     ``τ = c t / (num_steps ||L||_F^2)``, so the expected accumulated jump time is
-    ``t``. The ancilla and program register are not measured. Qubit 0 is the
-    ancilla, and system qubit ``i`` is qubit ``i + 1``.
+    ``t``. Qubit 0 is the ancilla, and system qubit ``i`` is qubit ``i + 1``.
 
     Raises:
         ValueError: ``num_steps`` is not positive, ``t`` is negative, or every
@@ -298,9 +297,53 @@ def _hybrid_wml_circuit(
         else:
             _apply_jump_step(operations, chosen, matrix)
     operations.append(Barrier(body))
-    operations.extend(_rotate_to_basis(basis, num_qubits, offset=1))
-    operations.extend(Measure(1 + index, index) for index in range(num_qubits))
-    return Program(1 + num_qubits + prepared.program_width, num_qubits, operations)
+    return Program(1 + num_qubits + prepared.program_width, 0, operations)
+
+
+def _hybrid_wml_circuit(
+    hamiltonians: Sequence[Hamiltonian],
+    lindblads: Sequence[Operator],
+    initial_state: State,
+    num_qubits: int,
+    t: float,
+    num_steps: int,
+    *,
+    verbose: bool = False,
+    seed: int | None = None,
+    time_index: int = 0,
+    basis: str | None = None,
+) -> Program:
+    """Return one hybrid WML program for time ``t``, including the measurement.
+
+    Each of the ``num_steps`` samples one spectral Hamiltonian term or one
+    Lindblad. A Hamiltonian term is prepared on the program register and coupled
+    with ``exp(-i sgn(λ) SWAP Δ)``, where ``Δ = c t / num_steps``. A Lindblad
+    ``L`` is applied as ``exp(-i J_L sqrt(τ))`` with
+    ``τ = c t / (num_steps ||L||_F^2)``, so the expected accumulated jump time is
+    ``t``. The ancilla and program register are not measured. Qubit 0 is the
+    ancilla, and system qubit ``i`` is qubit ``i + 1``.
+
+    Raises:
+        ValueError: ``num_steps`` is not positive, ``t`` is negative, or every
+            sampling weight is zero.
+    """
+    body = _hybrid_wml_body(
+        hamiltonians,
+        lindblads,
+        initial_state,
+        num_qubits,
+        t,
+        num_steps,
+        verbose=verbose,
+        seed=seed,
+        time_index=time_index,
+    )
+    operations = [
+        *body.operations,
+        *_rotate_to_basis(basis, num_qubits, offset=1),
+        *_measure_system(num_qubits, 1),
+    ]
+    return Program(body.num_qubits, num_qubits, operations)
 
 
 def _hybrid_wml(
@@ -346,7 +389,12 @@ def _hybrid_wml(
     counts_backend = (
         circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
     )
-    return counts_backend.run_counts(circuit, shots=shots, seed=_sequence_seed(seed, time_index))
+    return _sample_program(
+        circuit,
+        shots=shots,
+        seed=_sequence_seed(seed, time_index),
+        circuit_backend=counts_backend,
+    )
 
 
 class HybridWMLSimulator(ProductFormulaSimulator):
@@ -380,6 +428,8 @@ class HybridWMLSimulator(ProductFormulaSimulator):
     title: str = "Hybrid WML"
     requires_sampling_backend: bool = True
     sampling_backend_error: str = "Hybrid WML samples a circuit and needs a backend with a shot budget"
+    system_offset: int = 1
+    measure_full_register: bool = False
 
     def __init__(
         self,
@@ -430,45 +480,24 @@ class HybridWMLSimulator(ProductFormulaSimulator):
         )
         _prepare(self.hamiltonians, self.lindblads, self.num_qubits)
 
-    def _time_point_call(self, t: float, index: int) -> TimeCall:
-        """Return the hybrid WML counts call for time ``t`` at ``index``."""
-        hamiltonians = cast(list[LocalHamiltonian], self.hamiltonians)
-        lindblads = cast(list[LocalOperator], self.lindblads)
-        return (
-            _hybrid_wml,
-            (
-                hamiltonians,
-                lindblads,
-                self.initial_state,
-                self.num_qubits,
-                t,
-                self.num_steps,
-            ),
-            {
-                "verbose": self.verbose,
-                "shots": backend_shots(self.circuit_backend),
-                "seed": self.seed,
-                "time_index": index,
-                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
-                "basis": self.basis,
-            },
+    def _shot_seed(self, index: int) -> int | None:
+        """Return the shot seed for time point ``index``."""
+        return _sequence_seed(self.seed, index)
+
+    def _evolution_program(self, t: float, index: int) -> Program:
+        """Return the unmeasured hybrid WML program for time ``t`` at ``index``."""
+        return _hybrid_wml_body(
+            cast(list[LocalHamiltonian], self.hamiltonians),
+            cast(list[LocalOperator], self.lindblads),
+            self.initial_state,
+            self.num_qubits,
+            t,
+            self.num_steps,
+            verbose=self.verbose,
+            seed=self.seed,
+            time_index=index,
         )
 
     def _extra_metadata(self) -> dict[str, Any]:
         """Return the Lindblad count stored on the result."""
         return {"lindblad_count": len(self.lindblads)}
-
-    def metrics_circuit(self) -> Program:
-        """Return the program executed at the final time, including measurement."""
-        return _hybrid_wml_circuit(
-            cast(list[LocalHamiltonian], self.hamiltonians),
-            cast(list[LocalOperator], self.lindblads),
-            self.initial_state,
-            self.num_qubits,
-            float(self.tlist[-1]),
-            self.num_steps,
-            verbose=False,
-            seed=self.seed,
-            time_index=len(self.tlist) - 1,
-            basis=self.basis,
-        )

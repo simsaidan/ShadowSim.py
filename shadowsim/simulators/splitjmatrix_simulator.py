@@ -5,19 +5,19 @@ from typing import Any, Callable, List, Literal, cast
 import numpy as np
 import scipy
 
-from shadowsim.backends.circuit import SamplingBackend, backend_shots
+from shadowsim.backends.circuit import SamplingBackend
 from shadowsim.backends.program import Barrier, Operation, Prepare, Program, Reset, Unitary
 from shadowsim.core.local_hamiltonian import LocalHamiltonian
 from shadowsim.core.local_operator import LocalOperator
 from shadowsim.core.operator import _Matrix
 from shadowsim.core.state import State
-from shadowsim.simulators._time_points import TimeCall
 from shadowsim.simulators.product_formula_simulator import (
     ProductFormulaSimulator,
     _check_order,
     _default_circuit_backend,
     _measure_all,
     _rotate_to_basis,
+    _sample_program,
 )
 from shadowsim.simulators.trotterization_simulator import _trotter_slice_unitaries
 
@@ -37,7 +37,7 @@ def _make_J_gate(L: _Matrix, t: float, N: int) -> np.ndarray:
     return scipy.linalg.expm(-1j * gate * np.sqrt(t / N))
 
 
-def _split_jmatrix_circuit(
+def _split_jmatrix_body(
     H: List[LocalHamiltonian],
     Lindblads: List[LocalOperator],
     initial_state: State,
@@ -47,16 +47,14 @@ def _split_jmatrix_circuit(
     trotter_depth: int = 1,
     order: Literal[1, 2] = 1,
     verbose: bool = False,
-    basis: str | None = None,
 ) -> Program:
-    """Return one Split JMatrix program, including the final measurement.
+    """Return one Split JMatrix program, without rotations or measurement.
 
     Each step applies every Lindblad jump once, then ``trotter_depth`` Hamiltonian
     slices. ``order=1`` applies each local term for time
     ``t / (num_steps * trotter_depth)``. ``order=2`` is one Strang step per slice.
-    Either order covers coherent time ``t``. Before the measurement, each system
-    qubit is rotated into its letter of ``basis`` (``None`` is all ``Z``).
-    Qubit 0 is the ancilla, and system qubit ``i`` is qubit ``i + 1``.
+    Either order covers coherent time ``t``. Qubit 0 is the ancilla, and system
+    qubit ``i`` is qubit ``i + 1``.
     """
     if trotter_depth <= 0:
         raise ValueError("trotter_depth must be a positive integer")
@@ -88,9 +86,47 @@ def _split_jmatrix_circuit(
                 operations.append(Unitary(matrix, tuple(reversed([1 + site for site in sites]))))
 
     operations.append(Barrier(qubits))
-    operations.extend(_rotate_to_basis(basis, num_qubits, offset=1))
-    operations.extend(_measure_all(width))
-    return Program(width, width, operations)
+    return Program(width, 0, operations)
+
+
+def _split_jmatrix_circuit(
+    H: List[LocalHamiltonian],
+    Lindblads: List[LocalOperator],
+    initial_state: State,
+    num_qubits: int,
+    t: float,
+    num_steps: int,
+    trotter_depth: int = 1,
+    order: Literal[1, 2] = 1,
+    verbose: bool = False,
+    basis: str | None = None,
+) -> Program:
+    """Return one Split JMatrix program, including the final measurement.
+
+    Each step applies every Lindblad jump once, then ``trotter_depth`` Hamiltonian
+    slices. ``order=1`` applies each local term for time
+    ``t / (num_steps * trotter_depth)``. ``order=2`` is one Strang step per slice.
+    Either order covers coherent time ``t``. Before the measurement, each system
+    qubit is rotated into its letter of ``basis`` (``None`` is all ``Z``).
+    Qubit 0 is the ancilla, and system qubit ``i`` is qubit ``i + 1``.
+    """
+    body = _split_jmatrix_body(
+        H,
+        Lindblads,
+        initial_state,
+        num_qubits,
+        t,
+        num_steps,
+        trotter_depth,
+        order=order,
+        verbose=verbose,
+    )
+    operations = [
+        *body.operations,
+        *_rotate_to_basis(basis, num_qubits, offset=1),
+        *_measure_all(body.num_qubits),
+    ]
+    return Program(body.num_qubits, body.num_qubits, operations)
 
 
 def _split_jmatrix(
@@ -132,7 +168,7 @@ def _split_jmatrix(
     counts_backend = (
         circuit_backend if circuit_backend is not None else cast(SamplingBackend, _default_circuit_backend())
     )
-    return counts_backend.run_counts(circ, shots=shots, seed=seed)
+    return _sample_program(circ, shots=shots, seed=seed, circuit_backend=counts_backend)
 
 
 class SplitJMatrixSimulator(ProductFormulaSimulator):
@@ -165,6 +201,7 @@ class SplitJMatrixSimulator(ProductFormulaSimulator):
     requires_sampling_backend: bool = True
     sampling_backend_error: str = "Split JMatrix samples an ancilla circuit and needs a backend with a shot budget"
     counts_skip: int = 1
+    system_offset: int = 1
 
     def __init__(
         self,
@@ -213,47 +250,20 @@ class SplitJMatrixSimulator(ProductFormulaSimulator):
             basis=basis,
         )
 
-    def _time_point_call(self, t: float, _index: int) -> TimeCall:
-        """Return the ancilla-circuit counts call for time ``t``."""
-        hamiltonians = cast(list[LocalHamiltonian], self.hamiltonians)
-        lindblads = cast(list[LocalOperator], self.lindblads)
-        return (
-            _split_jmatrix,
-            (
-                hamiltonians,
-                lindblads,
-                self.initial_state,
-                self.num_qubits,
-                t,
-                self.num_steps,
-                self.trotter_depth,
-            ),
-            {
-                "order": self.order,
-                "verbose": self.verbose,
-                "shots": backend_shots(self.circuit_backend),
-                # Same seed the serial loop passes for this circuit.
-                "seed": self.seed,
-                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
-                "basis": self.basis,
-            },
+    def _evolution_program(self, t: float, _index: int) -> Program:
+        """Return the unmeasured Split JMatrix program for time ``t``."""
+        return _split_jmatrix_body(
+            cast(list[LocalHamiltonian], self.hamiltonians),
+            cast(list[LocalOperator], self.lindblads),
+            self.initial_state,
+            self.num_qubits,
+            t,
+            self.num_steps,
+            self.trotter_depth,
+            order=self.order,
+            verbose=self.verbose,
         )
 
     def _extra_metadata(self) -> dict[str, Any]:
         """Return the Lindblad count stored on the result."""
         return {"lindblad_count": len(self.lindblads)}
-
-    def metrics_circuit(self) -> Program:
-        """Return the program executed at the final time, including measurement."""
-        return _split_jmatrix_circuit(
-            cast(list[LocalHamiltonian], self.hamiltonians),
-            cast(list[LocalOperator], self.lindblads),
-            self.initial_state,
-            self.num_qubits,
-            float(self.tlist[-1]),
-            self.num_steps,
-            self.trotter_depth,
-            order=self.order,
-            verbose=False,
-            basis=self.basis,
-        )

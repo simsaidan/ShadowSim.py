@@ -1,6 +1,6 @@
 """Shared product-formula simulator run loop."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from time import perf_counter
 from typing import Any, Literal, cast
 
@@ -14,7 +14,7 @@ from shadowsim.backends.circuit import (
     backend_samples,
     backend_shots,
 )
-from shadowsim.backends.program import Barrier, Hadamard, Measure, Operation, Unitary
+from shadowsim.backends.program import Barrier, Hadamard, Measure, Operation, Program, Unitary
 from shadowsim.simulators._time_points import TimeCall, map_time_points
 from shadowsim.simulators.reducers import QUBIT_EXPECTATIONS
 from shadowsim.simulators.result import SimulationResult
@@ -115,6 +115,47 @@ def _measure_all(num_qubits: int) -> list[Operation]:
     return [Barrier(qubits), *[Measure(qubit, qubit) for qubit in qubits]]
 
 
+def _measure_system(num_qubits: int, offset: int) -> list[Operation]:
+    """Return one measurement of each system qubit onto classical bits ``0..n-1``.
+
+    Args:
+        num_qubits: Number of system qubits.
+        offset: Index of system qubit 0. An ancilla before the body uses ``1``.
+
+    Returns:
+        ``Measure(offset + i, i)`` for each system qubit.
+    """
+    return [Measure(offset + index, index) for index in range(num_qubits)]
+
+
+def _with_operations(program: Program, extra: Sequence[Operation], *, num_clbits: int) -> Program:
+    """Return ``program`` with ``extra`` appended and ``num_clbits`` classical bits."""
+    return Program(program.num_qubits, num_clbits, (*program.operations, *extra))
+
+
+def _sample_program(
+    program: Program,
+    *,
+    shots: int,
+    seed: int | None,
+    circuit_backend: SamplingBackend,
+) -> dict[str, int]:
+    """Run one finished program and return shot counts.
+
+    The function is module-level so a process pool can pickle it.
+
+    Args:
+        program: Measured program to execute.
+        shots: Number of shots.
+        seed: Optional shot seed.
+        circuit_backend: Sampling backend.
+
+    Returns:
+        Mapping from bitstring to shot count.
+    """
+    return circuit_backend.run_counts(program, shots=shots, seed=seed)
+
+
 def _system_counts(counts: dict[str, int], skip: int = 0) -> dict[str, int]:
     """Return counts with bit ``i`` of each key as system qubit ``i``.
 
@@ -166,20 +207,28 @@ def _resolve_execution(
 class ProductFormulaSimulator(Simulator):
     """Check shared run settings and simulate each time point.
 
-    A subclass checks its own operators, calls ``_configure_run``, and implements
-    ``_time_point_call`` in its own module. That call is the circuit for one time.
-    ``simulate`` runs it at every time in ``tlist``, serially or on a process pool.
+    A subclass checks its own operators, calls ``_configure_run``, and supplies
+    the unmeasured program for one time. ``_evolution_program`` is that hook.
+    The runner rotates each system qubit into ``basis``, adds the measurement
+    for a sampling run, and talks to the backend. ``simulate`` runs every time
+    in ``tlist``, serially or on a process pool.
 
-    ``requires_sampling_backend`` rejects a run that does not sample.
-    ``sampling_backend_error`` is the message. ``counts_skip`` is how many leading
-    circuit qubits are dropped from each counts key. An expectation run stays in
-    the calling process. A subclass that accepts one implements
+    A subclass that still implements ``_time_point_call`` keeps that sampling
+    path until it moves onto ``_evolution_program``. ``requires_sampling_backend``
+    rejects a run that does not sample. ``sampling_backend_error`` is the
+    message. ``counts_skip`` is how many leading circuit qubits are dropped
+    from each counts key. ``system_offset`` is the index of system qubit 0.
+    ``measure_full_register`` measures every circuit qubit; otherwise only the
+    system qubits are measured. An expectation run stays in the calling
+    process. A subclass on the old path that accepts one implements
     ``_expectation_samples``.
     """
 
     requires_sampling_backend: bool = False
     sampling_backend_error: str = ""
     counts_skip: int = 0
+    system_offset: int = 0
+    measure_full_register: bool = True
     _records_product_order: bool = False
 
     num_steps: int
@@ -272,26 +321,119 @@ class ProductFormulaSimulator(Simulator):
         if order is not None:
             self.order = order
 
+    def _builds_programs(self) -> bool:
+        """Return whether this subclass supplies an unmeasured evolution program."""
+        return type(self)._evolution_program is not ProductFormulaSimulator._evolution_program
+
+    def _evolution_program(self, t: float, index: int) -> Program:
+        """Return the unmeasured program for time ``t`` at ``index``.
+
+        The program is the algorithm body: prepare, evolution, and resets.
+        Basis rotations and measurement are added by the runner.
+
+        Raises:
+            NotImplementedError: The subclass did not supply a program.
+        """
+        raise NotImplementedError("subclasses supply the evolution program")
+
+    def _shot_seed(self, index: int) -> int | None:
+        """Return the shot seed for time point ``index``.
+
+        The default is the run seed. A subclass whose circuit depends on the
+        time index can mix that index into the seed.
+        """
+        del index
+        return self.seed
+
+    def _rotated_program(self, t: float, index: int) -> Program:
+        """Return the evolution program with basis rotations and no measurement."""
+        body = self._evolution_program(t, index)
+        rotations = _rotate_to_basis(self.basis, self.num_qubits, offset=self.system_offset)
+        return _with_operations(body, rotations, num_clbits=0)
+
+    def _measured_program(self, t: float, index: int) -> Program:
+        """Return the rotated program with the sampling measurement appended."""
+        rotated = self._rotated_program(t, index)
+        if self.measure_full_register:
+            return _with_operations(rotated, _measure_all(rotated.num_qubits), num_clbits=rotated.num_qubits)
+        return _with_operations(
+            rotated,
+            _measure_system(self.num_qubits, self.system_offset),
+            num_clbits=self.num_qubits,
+        )
+
+    def _measured_call(self, t: float, index: int) -> TimeCall:
+        """Return the picklable shared sampling call for time ``t``."""
+        return (
+            _sample_program,
+            (self._measured_program(t, index),),
+            {
+                "shots": self._sampling_shots(),
+                "seed": self._shot_seed(index),
+                "circuit_backend": cast(SamplingBackend, self.circuit_backend),
+            },
+        )
+
+    def metrics_circuit(self) -> Program:
+        """Return the program executed at the final time.
+
+        A sampling run includes the computational-basis measurement. An
+        expectation run returns the rotated program with no measurement.
+
+        Raises:
+            NotImplementedError: This subclass still builds its own metrics circuit.
+        """
+        if not self._builds_programs():
+            raise NotImplementedError("subclasses supply the metrics circuit")
+        index = len(self.tlist) - 1
+        moment = float(self.tlist[-1])
+        verbose = self.verbose
+        self.verbose = False
+        try:
+            if self._sampling:
+                return self._measured_program(moment, index)
+            return self._rotated_program(moment, index)
+        finally:
+            self.verbose = verbose
+
     def _time_point_call(self, t: float, index: int) -> TimeCall:
         """Return the picklable ``(function, args, kwargs)`` for time ``t``.
 
-        ``index`` is the position of ``t`` in ``tlist``. The function is a
-        module-level name in the subclass module, so a test can replace it.
+        ``index`` is the position of ``t`` in ``tlist``. A subclass on the
+        program path uses the shared sampler. An older subclass returns a
+        module-level name in its own module, so a test can replace it.
 
         Raises:
             NotImplementedError: The subclass did not supply a circuit call.
         """
-        raise NotImplementedError("subclasses supply the circuit call")  # pragma: no cover
+        if self._builds_programs():
+            return self._measured_call(t, index)
+        raise NotImplementedError("subclasses supply the circuit call")
 
     def _expectation_samples(self, t: float) -> list[float]:
         """Return one Pauli expectation per qubit at time ``t``.
 
-        A sampling backend does not call this.
+        A sampling backend does not call this. The program path needs the time
+        index as well; ``_expectations_at`` supplies it.
 
         Raises:
             NotImplementedError: This simulator reads shot counts.
         """
         raise NotImplementedError("this simulator reads shot counts, not Pauli expectations")  # pragma: no cover
+
+    def _program_expectations(self, t: float, index: int) -> list[float]:
+        """Return each system qubit's ``basis`` expectation from the rotated program."""
+        circuit = self._rotated_program(t, index)
+        qubits = [self.system_offset + qubit for qubit in range(self.num_qubits)]
+        backend = cast(ExpectationBackend, self.circuit_backend)
+        values = backend.z_expectations(circuit, qubits, shots=1, seed=self._shot_seed(index))
+        return [float(value) for value in values]
+
+    def _expectations_at(self, t: float, index: int) -> list[float]:
+        """Return one Pauli expectation per system qubit at time ``t``."""
+        if self._builds_programs():
+            return self._program_expectations(t, index)
+        return self._expectation_samples(t)
 
     def _on_parallel_result(self, index: int, raw: dict[str, int]) -> dict[str, int]:
         """Return a finished time point's system counts. Runs in the parent process."""
@@ -325,7 +467,7 @@ class ProductFormulaSimulator(Simulator):
                 self._record_shot_job(kwargs)
                 counts_by_time.append(_system_counts(raw, skip=self.counts_skip))
             else:
-                for qubit, sample in enumerate(self._expectation_samples(moment)):
+                for qubit, sample in enumerate(self._expectations_at(moment, index)):
                     results[qubit].append(sample)
             self._report_completed_step(total)
         return results, counts_by_time if sampling else None

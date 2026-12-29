@@ -4,12 +4,13 @@ import importlib
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import shadowsim.simulators._time_points as time_points
+import shadowsim.simulators.product_formula_simulator as formula_module
 from shadowsim.core import Hamiltonian, LocalHamiltonian, Operator, State
 from shadowsim.simulators import SimulationJob, SimulationStatus, Simulator
 from shadowsim.simulators.result import SimulationResult
@@ -144,12 +145,12 @@ def _require_qiskit() -> None:
     pytest.importorskip("scipy")
 
 
-def _load_backend(name: str) -> tuple[ModuleType, str, Callable[..., Simulator]]:
+def _load_backend(name: str) -> Callable[..., Simulator]:
     if name == "split_j":
         module = importlib.import_module("shadowsim.simulators.splitjmatrix_simulator")
-        return module, "_split_jmatrix", module.SplitJMatrixSimulator
+        return module.SplitJMatrixSimulator
     module = importlib.import_module("shadowsim.simulators.trotterization_simulator")
-    return module, "_trotter_circuit_counts", module.TrotterizationSimulator
+    return module.TrotterizationSimulator
 
 
 def _aer_settings(**kwargs: object) -> dict[str, object]:
@@ -204,7 +205,7 @@ class _InlinePool:
 @pytest.mark.parametrize("backend", ["split_j", "trotter"])
 def test_aer_job_counts_steps_before_success(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
     _require_qiskit()
-    module, circuit_name, cls = _load_backend(backend)
+    cls = _load_backend(backend)
     release = threading.Event()
     in_second = threading.Event()
     calls = {"n": 0}
@@ -217,7 +218,7 @@ def test_aer_job_counts_steps_before_success(monkeypatch: pytest.MonkeyPatch, ba
                 raise TimeoutError("release was not set")
         return {"0": 10}
 
-    monkeypatch.setattr(module, circuit_name, fake)
+    monkeypatch.setattr(formula_module, "_sample_program", fake)
     sim = cls(**_aer_settings(workers=1))
     try:
         job = sim.start()
@@ -239,9 +240,9 @@ def test_aer_job_counts_steps_before_success(monkeypatch: pytest.MonkeyPatch, ba
 @pytest.mark.parametrize("backend", ["split_j", "trotter"])
 def test_parallel_job_counts_finished_steps(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
     _require_qiskit()
-    module, circuit_name, cls = _load_backend(backend)
+    cls = _load_backend(backend)
     monkeypatch.setattr(time_points, "ProcessPoolExecutor", _InlinePool)
-    monkeypatch.setattr(module, circuit_name, lambda *args, **kwargs: {"0": 10})
+    monkeypatch.setattr(formula_module, "_sample_program", lambda *args, **kwargs: {"0": 10})
     sim = cls(**_aer_settings(workers=2))
     job = sim.start()
     job.result(timeout=2)
