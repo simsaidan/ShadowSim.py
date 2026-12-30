@@ -265,7 +265,7 @@ wheels = [
 
 [[package]]
 name = "cirq"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-aqt" },
@@ -276,24 +276,24 @@ dependencies = [
     { name = "cirq-web" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/8d/2133653b1aaacdb29fc846fbf1db0fb293238d8c6af534713963a979ad3a/cirq-1.7.0-py3-none-any.whl", hash = "sha256:b409485141dda282bebd9046c300c9a64fc0a3526a1d4aa43b97da5c2d936667", size = 11002, upload-time = "2026-06-29T22:27:00.82Z" },
+    { url = "https://files.pythonhosted.org/packages/7c/59/a3900d045109b537a18d41f8f2e9739f33be23d0db6d95c6e623853fc481/cirq-1.8.0-py3-none-any.whl", hash = "sha256:a9ad6223ddf72ba2dbb6158494a521f94a64161ff0a067a76891d0539c78cb85", size = 10987, upload-time = "2026-12-15T04:35:17.02Z" },
 ]
 
 [[package]]
 name = "cirq-aqt"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-core" },
     { name = "requests" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9a/bf/af7cb7b9db66da44069ea896f22c196a36939a28e956550a8e32ee5fbc97/cirq_aqt-1.7.0-py3-none-any.whl", hash = "sha256:4ab735e5d888e6778a923c303bd0dfb906913cab67e20c0ee337775f43f51149", size = 32252, upload-time = "2026-06-29T22:26:52.784Z" },
+    { url = "https://files.pythonhosted.org/packages/e9/55/e7a449c99d05356bc730da457fb00c1c212075595601fbf20972f6ba41cd/cirq_aqt-1.8.0-py3-none-any.whl", hash = "sha256:00d36eb642b37c7cb0beb00d713c72eb39b2d934f306ec4362626f8f1edbf51b", size = 32330, upload-time = "2026-12-15T04:35:19.341Z" },
 ]
 
 [[package]]
 name = "cirq-core"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -307,12 +307,12 @@ dependencies = [
     { name = "tqdm" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/da/28/fd3d6b68b4944f0f61a07e14f7ea0823aca50160a4662ab016863e24cb37/cirq_core-1.7.0-py3-none-any.whl", hash = "sha256:9d2e9610b06e2b2b2195184f44c0df4e94f31485831f8e1c6a96c858b7897bce", size = 2116400, upload-time = "2026-06-29T22:26:51.045Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/fd/efcf269550e70975d080c31f05c3e183068519e262d5fd85a98534b7d644/cirq_core-1.8.0-py3-none-any.whl", hash = "sha256:7c6160c6a0a09fd66a027fd93edc304c7d7ab2abaf712f797e84c8223e183e99", size = 2237464, upload-time = "2026-12-15T04:35:12.046Z" },
 ]
 
 [[package]]
 name = "cirq-google"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-core" },
@@ -322,42 +322,42 @@ dependencies = [
     { name = "typedunits" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fe/62/916e66a9c3aa450a55bd358a224ec3ca1d62a439f190adeaf871e304719e/cirq_google-1.7.0-py3-none-any.whl", hash = "sha256:1e5cbb4f5e1d0c2ffdc8043eb3dc17aafb0a44783ee9688d2e02c877589d36ce", size = 733674, upload-time = "2026-06-29T22:26:57.314Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/76/ad0fbc026e8b19e139b2a1410495d12729492149f2415330dff74355f71d/cirq_google-1.8.0-py3-none-any.whl", hash = "sha256:01d0c9793f98a02e1fd1547011a6f789de6db0c3acddd576a0900ccc14247898", size = 759562, upload-time = "2026-12-15T04:35:08.258Z" },
 ]
 
 [[package]]
 name = "cirq-ionq"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-core" },
     { name = "requests" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/85/4e3cefaeaa3d4470c7ddbcca3aeec6a8251bf7ff03f79c9a80922d8ab269/cirq_ionq-1.7.0-py3-none-any.whl", hash = "sha256:c20c6b787de78316fc24ddf8f8f563ffd5f95eb576e091db529cc4133945d041", size = 77557, upload-time = "2026-06-29T22:26:54.722Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/51/4363f9ea68170f4108fd775119f9b9c1f0777519b184459bf68f5ce0c166/cirq_ionq-1.8.0-py3-none-any.whl", hash = "sha256:7ea4714205d77513d6d4262fe562e5e526e87b5f66fc56093418f36114c7cf5a", size = 77967, upload-time = "2026-12-15T04:35:14.837Z" },
 ]
 
 [[package]]
 name = "cirq-pasqal"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-core" },
     { name = "requests" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/b1/f6037a38613b3301d3cea9d73cf9a3527e1dd3d4ea7b64ab4fbd5d78edff/cirq_pasqal-1.7.0-py3-none-any.whl", hash = "sha256:8f2db07fdc057e94f52cab47920db88714dd2802506e1bb5d16b2944196fb81b", size = 34697, upload-time = "2026-06-29T22:26:55.909Z" },
+    { url = "https://files.pythonhosted.org/packages/a6/89/bb4536d73eab5f5bc41b64899797141cf9d508b5dda55fbd73920a62ea82/cirq_pasqal-1.8.0-py3-none-any.whl", hash = "sha256:ff839c8c1cb674dbbce45dd52bed773abb254c58a3aa64e78ab284325b3a87c7", size = 34891, upload-time = "2026-12-15T04:35:05.124Z" },
 ]
 
 [[package]]
 name = "cirq-web"
-version = "1.7.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cirq-core" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/08/ab/9ab8cc33772758b14e4ba66b2a32953568c13c2def53f2d055db9af1b4a3/cirq_web-1.7.0-py3-none-any.whl", hash = "sha256:0e536f1b7e39f935b75097a1efd353f64d871ff197c79a96b88aeb543a23fd08", size = 294016, upload-time = "2026-06-29T22:26:59.303Z" },
+    { url = "https://files.pythonhosted.org/packages/ac/2a/e1a962d41e0607ddd919b36efad0855a536a6035b689f05567d0044b2f80/cirq_web-1.8.0-py3-none-any.whl", hash = "sha256:92f92bfa5a010ad62c68f43540e5d1a6d442f4da41a758b43f09073bd01f8dd1", size = 303491, upload-time = "2026-12-15T04:35:02.544Z" },
 ]
 
 [[package]]
